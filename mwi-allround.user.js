@@ -3,7 +3,7 @@
 // @name:en      MWI Herd · Inventory and Loadout Planner
 // @name:zh-CN   水桶牛 · 一键分析与配装草稿
 // @namespace    mwi-allround.local
-// @version      0.2.0
+// @version      0.2.1
 // @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
 // @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
@@ -518,10 +518,23 @@ function loadConfig(raw){
  chosen=Object.fromEntries(profiles.map(p=>[p.id,next[p.id]?'loaded':'skip']));
  target='loaded';focus=next[focus]?focus:order[0];page='draft';sourceId='';
 }
+function checkScanAge(members){
+ const now=Date.now();
+ const stale=members.filter(member=>{
+   const age=now-Date.parse(member.observedAt);
+   return !Number.isFinite(age)||age<0||age>300000;
+ });
+ if(stale.length){
+   const names=stale.map(member=>member.name).join(t('、',', '));
+   fail(names+t(' 的数据超过 5 分钟或时间异常。请一键重读，或从队伍中排除过期角色。',
+                ' · Scan is over five minutes old or has an invalid time. Rescan tabs or exclude stale members.'));
+ }
+}
 function teamData(){
  const s=loaded?.simulationSettings||{};
  const members=profiles.filter(p=>chosen[p.id]!=='skip');
  if(!members.length||members.length>5)fail(t('请选择 1–5 个角色。','Choose 1–5 characters.'));
+ checkScanAge(members);
  const simulationSettings={mode:'zone',useDungeon:s.useDungeon===true,
    zoneHrid:s.zoneHrid||'/actions/combat/'+$('#zone').value,dungeonHrid:s.useDungeon?s.dungeonHrid:'',
    difficultyTier:s.zoneHrid?num(s.difficultyTier,10):num($('#tier').value,10),
@@ -692,11 +705,11 @@ bind($('#body'),async act=>{
    if(p.id!==live.id)fail(t('请在该角色自己的页面核对，或用一键重读刷新全队。','Use this character’s tab or rescan the whole party.'));
    profiles[profiles.indexOf(p)]=live;render();note(t('已从当前角色重读。','Current character refreshed.'));return;
  }
- if(Date.now()-Date.parse(p.observedAt)>300000)fail(t('本轮已超过 5 分钟，请先一键重读。','This scan is over five minutes old. Rescan before continuing.'));
  if(cmd==='team'||cmd==='teamfile'){
    const config=teamData();
    return cmd==='team'?sendTeam(config):download(config,'MWI-team-'+stamp);
  }
+ checkScanAge([p]);
  const base=target==='loaded'?(p.presets[sourceId]||p.current):p.presets[p.roomIds[target]];
  const d=target==='loaded'?drafts[p.id]:draft(p,target);
  if(cmd==='locate'){
