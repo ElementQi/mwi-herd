@@ -3,7 +3,7 @@
 // @name:zh-CN   水桶牛 · 一键分析与配装草稿
 // @name:en      MWI Herd · Inventory and Loadout Planner
 // @namespace    mwi-allround.local
-// @version      0.2.2
+// @version      0.2.3
 // @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
 // @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
@@ -15,6 +15,7 @@
 // @grant        GM_deleteValue
 // @grant        GM_listValues
 // @grant        GM_addValueChangeListener
+// @sandbox      raw
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -30,10 +31,6 @@ const prefs=GM_getValue(prefKey,{})||{};
 let lang=prefs.lang==='en'?'en':'zh';
 let theme=['auto','dark','light'].includes(prefs.theme)?prefs.theme:'auto';
 const t=(zh,en)=>lang==='en'?en:zh;
-const life={milking:'挤奶',foraging:'采摘',woodcutting:'伐木',cheesesmithing:'奶酪锻造',crafting:'制作',tailoring:'缝纫',cooking:'烹饪',brewing:'冲泡',alchemy:'炼金',enhancing:'强化'};
-const combat={stamina:'耐力',intelligence:'智力',attack:'攻击',defense:'防御',melee:'近战',ranged:'远程',magic:'魔法'};
-const slots={head:'头',body:'上衣',legs:'下装',hands:'手',feet:'靴',back:'披风',weapon:'武器',off_hand:'副手',pouch:'饮料袋',neck:'项链',ring:'戒指',earrings:'耳环',charm:'护符',trinket:'饰品',belt:'腰带'};
-const foes={cyclops:'独眼巨人',dryad:'树精',frost_sniper:'霜冻狙击手',giant_mantis:'巨螳螂',giant_scorpion:'巨蝎',mimic:'宝箱怪',pyre_hunter:'火焰猎手',salamander:'火蜥蜴',shadow_archer:'暗影弓手',siren:'海妖'};
 const labels={griffin_bulwark:'狮鹫重盾',pathbreaker_boots_refined:'开路者靴 ★',ring_of_critical_strike:'暴击戒指',earrings_of_critical_strike:'暴击耳环',necklace_of_speed:'速度项链',necklace_of_efficiency:'效率项链',necklace_of_wisdom:'经验项链',invincible:'无敌',provoke:'挑衅',berserk:'狂暴',spike_shell:'尖刺防护',retribution:'惩戒',precision:'精确',toughness:'坚韧',basic_torch:'普通火把',labyrinth_token:'迷宫代币',pirate_refinement_chest:'海盗精炼箱',basic_talisman_core:'基础核心',talisman_belt:'符石腰带',dragon_belt:'巨龙腰带'};
 Object.assign(labels,{
  all_allies:'所有队友',all_enemies:'所有敌人',self:'自身',targeted_enemy:'目标敌人',
@@ -43,15 +40,6 @@ Object.assign(labels,{
  sweep:'重扫',fracturing_impact:'碎裂冲击',quick_aid:'快速治疗术',rejuvenate:'群体治疗术',entangle:'缠绕',
  toxic_pollen:'剧毒粉尘',natures_veil:'自然菌幕',life_drain:'生命吸取'
 });
-const arr=(n,f)=>Array.from({length:n},(_,i)=>f(i));
-const pairs=x=>typeof x?.entries==='function'?[...x.entries()]:Object.entries(x||{});
-const get=(x,k)=>x?.get?.(k)??x?.[k];
-const val=(x,prefix)=>typeof x==='string'&&x.startsWith('/'+prefix+'/')&&/^\/[a-z_]+\/[a-z0-9_]+$/.test(x)?x:'';
-const item=x=>val(x?.itemHrid??x,'items');
-const ability=x=>val(x?.abilityHrid??x,'abilities');
-const num=(x,limit=999)=>Number.isInteger(+x)&&+x>=0&&+x<=limit?+x:0;
-const positive=(x,max)=>num(x,max)||null;
-const keyOf=k=>k.split('_').map(s=>s.charAt(0).toUpperCase()+s.slice(1)).join('');
 const english={
  cheesesmithing:'Cheesesmithing',off_hand:'Off hand',neck:'Necklace',trinket:'Trinket',
  lowest_hp_percentage:'Lowest HP %',missing_mp:'Missing MP',missing_hp:'Missing HP',current_mp:'Current MP',
@@ -70,9 +58,25 @@ function routeTitle(k){
   '三攻':'Attack training ','补攻':'Attack catch-up '};
  return k.replace(/重盾刷片|连枷刷片|巫师塔练级|石钟补攻-?|魔像|巫师塔|地狱|三攻|补攻/g,w=>words[w]);
 }
+// The fallback runs only this self-contained, read-only adapter. No GM APIs,
+// stored routes or other tabs' data are passed to the page.
+function makeReader(win,t){
+const life={milking:'挤奶',foraging:'采摘',woodcutting:'伐木',cheesesmithing:'奶酪锻造',crafting:'制作',tailoring:'缝纫',cooking:'烹饪',brewing:'冲泡',alchemy:'炼金',enhancing:'强化'};
+const combat={stamina:'耐力',intelligence:'智力',attack:'攻击',defense:'防御',melee:'近战',ranged:'远程',magic:'魔法'};
+const slots={head:'头',body:'上衣',legs:'下装',hands:'手',feet:'靴',back:'披风',weapon:'武器',off_hand:'副手',pouch:'饮料袋',neck:'项链',ring:'戒指',earrings:'耳环',charm:'护符',trinket:'饰品',belt:'腰带'};
+const foes={cyclops:'独眼巨人',dryad:'树精',frost_sniper:'霜冻狙击手',giant_mantis:'巨螳螂',giant_scorpion:'巨蝎',mimic:'宝箱怪',pyre_hunter:'火焰猎手',salamander:'火蜥蜴',shadow_archer:'暗影弓手',siren:'海妖'};
+const arr=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+const pairs=x=>typeof x?.entries==='function'?[...x.entries()]:Object.entries(x||{});
+const get=(x,k)=>x?.get?.(k)??x?.[k];
+const val=(x,prefix)=>typeof x==='string'&&x.startsWith('/'+prefix+'/')&&/^\/[a-z_]+\/[a-z0-9_]+$/.test(x)?x:'';
+const item=x=>val(x?.itemHrid??x,'items');
+const ability=x=>val(x?.abilityHrid??x,'abilities');
+const num=(x,limit=999)=>Number.isInteger(+x)&&+x>=0&&+x<=limit?+x:0;
+const positive=(x,max)=>num(x,max)||null;
+const keyOf=k=>k.split('_').map(s=>s.charAt(0).toUpperCase()+s.slice(1)).join('');
 const fail=msg=>{throw Error(msg)};
 const asSlot=k=>['main_hand','two_hand'].includes(k)?'weapon':k;
-const filterLevels=(m,prefix,field)=>Object.fromEntries(pairs(m).map(([k,v])=>[val(v?.[field]||k,prefix),positive(v?.level??v,300)]).filter(([k,v])=>k&&v));
+const filterLevels=(m,prefix,field)=>Object.fromEntries(pairs(m).map(([k,v])=>[val(v?.[field]||v?.hrid||k,prefix),positive(v?.level??v?.currentLevel??v,300)]).filter(([k,v])=>k&&v));
 function triggers(list){
  if(!Array.isArray(list))return [];
  return list.map(t=>({
@@ -117,34 +121,66 @@ function parseSetup(raw,levels,owner){
  }
  return {equipment,abilities,food,drinks,triggerMap,slottedTalismans:talismans(raw.slottedTalismans)};
 }
-function fiber(el){
- const k=Object.getOwnPropertyNames(el||{}).find(k=>/^__react(Fiber|InternalInstance|Container)/.test(k));
- return k&&el[k];
-}
-function findGame(){
- const doc=win.document, root=doc.getElementById('root');
- const el=doc.querySelector('[class*="GamePage_"]');
- const ok=s=>s?.characterItemMap&&(s.character||s.currentCharacter);
- let f=fiber(el);
- for(let i=0;f&&i<200;i++,f=f.return)if(ok(f.stateNode?.state))return f.stateNode.state;
- const top=fiber(root), seen=new Set();
- const todo=[top,top?.stateNode?.current,root?._reactRootContainer?._internalRoot?.current,fiber(root?.firstElementChild)];
- while(todo.length&&seen.size<45000){
-   const n=todo.pop();
-   if(!n||seen.has(n))continue;
-   seen.add(n);
-   if(ok(n.stateNode?.state))return n.stateNode.state;
-   todo.push(n.sibling,n.child);
+function findGame(expected){
+ const page=win.wrappedJSObject||win;
+ const doc=page.document, root=doc.getElementById('root');
+ const queue=[],seen=new Set();
+ let handles=0, mismatch=false, pending=false;
+ function inspect(s){
+   if(!s||!(s.characterItemMap||s.characterItems))return;
+   const who=s.character||s.currentCharacter||s.characterDTO||s.characterInfo;
+   const id=who?.id??who?.characterId??who?.characterID??s.characterId??s.characterID;
+   if(!id)return;
+   if(String(id)!==expected){mismatch=true;return}
+   const name=who?.name||who?.characterName||s.characterName;
+   if(s.isLoading||s.isFullDisconnected||!name||!(s.characterSkillMap||s.characterSkills)){pending=true;return}
+   return {s,name};
  }
- fail(t('没有找到角色。请刷新游戏，进入背包后再点分析。','No character found. Refresh the game, open Inventory and scan again.'));
+ function mount(element){
+   const node=element?.wrappedJSObject||element;
+   if(!node)return;
+   for(const key of Object.getOwnPropertyNames(node)){
+     if(!/^__react(?:Fiber|Container|InternalInstance)\$/.test(key))continue;
+     const f=node[key];
+     if(!f)continue;
+     handles++;
+     queue.push(f);
+     let ancestor=f;
+     for(let depth=0;ancestor&&depth<160;depth++,ancestor=ancestor.return){
+       const match=inspect(ancestor.stateNode?.state);
+       if(match)return match;
+     }
+   }
+   const container=node._reactRootContainer;
+   if(container){handles++;queue.push(container._internalRoot||container)}
+ }
+ const nodes=doc.querySelectorAll('[class*="GamePage_"],[class^="GamePage"],[class*="Inventory_inventory"]');
+ for(const el of [...nodes,root,root?.firstElementChild,doc.body]){
+   const match=mount(el);
+   if(match)return match;
+ }
+ // A React container can point at a different tree after the app mounts.
+ for(let i=0;i<queue.length&&seen.size<50000;i++){
+   const f=queue[i];
+   if(!f||seen.has(f))continue;
+   seen.add(f);
+   const match=inspect(f.stateNode?.state);
+   if(match)return match;
+   for(const next of [f.current,f.stateNode?.current,f.child,f.sibling])if(next)queue.push(next);
+ }
+ if(mismatch&&!pending)fail(t('网址与载入的角色不一致，请切回对应角色。','Character does not match the URL.'));
+ return {pending:pending?'LOADING':handles?'STATE':root||nodes.length?'CONTEXT':'MOUNT'};
 }
 function snapshot(){
- const s=findGame(), who=s.character||s.currentCharacter;
- const id=String(who.id??who.characterId??who.characterID??s.characterId);
- const ids=new URL(location.href).searchParams.getAll('characterId');
- if(!/^[1-9]\d*$/.test(id)||ids.length!==1||ids[0]!==id||!who.name||s.isLoading)fail(t('角色尚未载入，或地址栏角色和当前角色不一致。','Character not loaded or the current character does not match the URL.'));
+ const url=new URL(win.location.href), ids=url.searchParams.getAll('characterId');
+ const id=ids[0];
+ if(url.origin!=='https://www.milkywayidlecn.com'||!/^\/game\/?$/.test(url.pathname)||ids.length!==1||!/^[1-9]\d*$/.test(id))
+   fail(t('请打开带有唯一 characterId 的国服角色页。','Open a CN game tab with one characterId.'));
+ const found=findGame(id);
+ if(found.pending)return found;
+ const {s,name}=found;
  const items=[], equipment={};
- for(const [,x] of pairs(s.characterItemMap)){
+ for(const [,x] of pairs(s.characterItemMap??s.characterItems)){
    if(!x||Number(x.count)===0)continue;
    const slot=val(x.itemLocationHrid,'item_locations'), plus=Number(x.enhancementLevel??0);
    if(!item(x)||!slot||!positive(x.count,Number.MAX_SAFE_INTEGER)||num(plus,20)!==plus||
@@ -154,10 +190,10 @@ function snapshot(){
  }
  const bag=items.filter(x=>x.itemLocationHrid==='/item_locations/inventory');
  if(!bag.length||(!bag.some(x=>x.itemHrid==='/items/coin')&&bag.length<50))fail(t('背包仍在加载，请稍后重试。','Inventory is still loading. Try again shortly.'));
- const skills={}, abilityLevels=filterLevels(s.characterAbilityMap,'abilities','abilityHrid');
- for(const [k,x] of pairs(s.characterSkillMap)){
-   const sk=val(x.skillHrid||k,'skills').slice(8);
-   if(Object.hasOwn(life,sk)||Object.hasOwn(combat,sk))skills[sk]=num(x.level,300);
+ const skills={}, abilityLevels=filterLevels(s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities,'abilities','abilityHrid');
+ for(const [k,x] of pairs(s.characterSkillMap??s.characterSkills)){
+   const sk=val(x.skillHrid||x.hrid||k,'skills').slice(8);
+   if(Object.hasOwn(life,sk)||Object.hasOwn(combat,sk))skills[sk]=num(x.level??x.currentLevel??x,300);
  }
  if(Object.keys(skills).length!==17||Object.values(skills).includes(0))fail(t('17 项技能尚未读全，未生成不完整的配置。','Waiting for all 17 skills. Try scanning again.'));
  const stat=s.characterSetting||{},info=s.characterInfo||{};
@@ -169,7 +205,7 @@ function snapshot(){
  for(const k of [...Object.keys(life),...Object.keys(foes)])roomIds[k]=num(stat['labyrinthLoadout'+keyOf(k)],Number.MAX_SAFE_INTEGER);
  for(const k of ['coffee','food','tea'])crate[k]=item(s.characterLabyrinth?.[k+'CrateItemHrid']||stat['labyrinth'+keyOf(k)+'CrateHrid']);
  const stones=pairs(s.characterTalismanMap).map(([,v])=>v);
- const current=parseSetup({equipment,abilities:arr(5,i=>pairs(s.characterAbilityMap).find(([,a])=>a.slotNumber===i+1)?.[1]),
+ const current=parseSetup({equipment,abilities:arr(5,i=>pairs(s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities).find(([,a])=>a.slotNumber===i+1)?.[1]),
    food:get(s.actionTypeFoodSlotsDict,'/action_types/combat'),drinks:get(s.actionTypeDrinkSlotsDict,'/action_types/combat'),
    abilityCombatTriggersMap:s.abilityCombatTriggersDict,consumableCombatTriggersMap:s.consumableCombatTriggersDict,slottedTalismans:stones},abilityLevels,id);
  const presets={};
@@ -185,10 +221,64 @@ function snapshot(){
  if(!Object.keys(presets).length)warnings.push(['没有读到保存配装','No saved loadouts found']);
  if(!Object.keys(abilityLevels).length)warnings.push(['没有读到技能等级','Ability levels unavailable']);
  if(!s.characterHouseRoomDict||!s.characterGuildBuffDict||!s.characterAchievementMap)warnings.push(['房间、神龛或成就数据不完整','Room, shrine or achievement data incomplete']);
- return {id,name:String(who.name),observedAt:new Date().toISOString(),skills,items,inventoryRows:bag.length,
+ return {id,name:String(name),observedAt:new Date().toISOString(),skills,items,inventoryRows:bag.length,
     abilityLevels,lab,roomIds,crate,current,presets,houseRooms,guildBuffs,achievements,warnings};
 }
 
+return {snapshot,life,combat,slots,foes,item,ability,num,positive,fail,asSlot,parseSetup};
+}
+const {snapshot:readDirect,life,combat,slots,foes,item,ability,num,positive,fail,asSlot,parseSetup}=makeReader(win,t);
+
+function readInPage(){
+ // In an isolated world DOM nodes are visible but their React properties are not.
+ // Use one synchronous, non-bubbling reply on this specific temporary script.
+ const node=document.createElement('script');
+ let reply;
+ node.addEventListener('herd-read',e=>{if(e.target===node&&typeof e.detail==='string')reply=e.detail},{once:true});
+ try{
+   node.textContent='(()=>{"use strict";const node=document.currentScript;let result;try{'+
+     'result=('+makeReader.toString()+')(window,(zh,en)=>'+(lang==='en'?'en':'zh')+').snapshot()'+
+     '}catch(err){result={error:err.message}}'+
+     'node.remove();node.dispatchEvent(new CustomEvent("herd-read",{detail:JSON.stringify(result)}))})()';
+   (document.head||document.documentElement).appendChild(node);
+ }catch{
+   return {pending:'BLOCKED'};
+ }finally{node.remove()}
+ if(!reply)return {pending:'BLOCKED'};
+ const data=JSON.parse(reply);
+ if(data.error)fail(data.error);
+ return data;
+}
+function snapshot(){
+ let data=readDirect();
+ if(data.pending==='CONTEXT')data=readInPage();
+ if(data.pending){
+   const advice={
+     MOUNT:t('游戏页尚未挂载。请进入角色后再重读。','Open a character and wait for the game page to mount.'),
+     LOADING:t('角色正在同步或连接已断开。请等游戏恢复后重读。','Character is syncing or disconnected. Rescan when connected.'),
+     CONTEXT:t('网页没有可识别的游戏组件。请确认当前显示的是角色页。','No game components found. Check that the character is visible.'),
+     STATE:t('页面已加载，但尚未找到角色状态。请检查脚本版本和游戏连接。','Page loaded, but no character state found. Check the script version and game connection.'),
+     BLOCKED:t('脚本无法读取游戏页面环境。请检查 Tampermonkey 的站点权限。','Page context unavailable. Check Tampermonkey site access.')
+   };
+   const err=new Error('['+data.pending+'] '+advice[data.pending]);
+   err.retry=data.pending!=='BLOCKED';
+   throw err;
+ }
+ const ids=new URL(location.href).searchParams.getAll('characterId');
+ if(ids.length!==1||ids[0]!==data.id||!Array.isArray(data.items)||!data.inventoryRows)
+   fail(t('读取结果与当前角色不一致，请重新读取。','The result does not match the current character. Rescan.'));
+ return data;
+}
+async function readySnapshot(maxWait){
+ const url=location.href, started=performance.now();
+ for(;;){
+   if(location.href!==url)fail(t('读取期间切换了角色，请重读。','Character changed during the scan. Rescan.'));
+   try{return snapshot()}catch(e){
+     if(!e.retry||performance.now()-started>=maxWait)throw e;
+     await wait(250);
+   }
+ }
+}
 const clone=x=>JSON.parse(JSON.stringify(x));
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const sign=x=>JSON.stringify(x);
@@ -325,7 +415,7 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 <select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
-<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2</small></div>
+<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.3</small></div>
 </header>
 <div id="note" role="status"></div><div id="body"></div></section>`;
 document.body.append(host);
@@ -446,11 +536,11 @@ async function receiveTeam(){
 if(!game){receiveTeam().catch(notifyError);return}
 
 const tabId=idFor();
-GM_addValueChangeListener(prefix+'request',(_k,_old,req,remote)=>{
+GM_addValueChangeListener(prefix+'request',async (_k,_old,req,remote)=>{
  if(!remote||!fresh(req?.time)||Date.now()-req.time>5000||typeof req.id!=='string')return;
  const k='reply:'+req.id+':'+tabId;
  let result;
- try{result={data:snapshot()}}catch{result={error:t('有游戏页未就绪或角色不符','Game tab unavailable or character mismatch')}}
+ try{result={data:await readySnapshot(750)}}catch{result={error:t('有游戏页未就绪或角色不符','Game tab unavailable or character mismatch')}}
  gmPut(k,{...result,time:Date.now()});
  setTimeout(()=>remove(k),15000);
 });
@@ -474,7 +564,7 @@ async function scan(){
  visible(true);$('#scan').disabled=true;note(t('正在读取本窗口与其他已打开的角色页…','Reading open character tabs…'));
  profiles=[];$('#body').replaceChildren();purge();
  try{
-   const p=snapshot(),id=idFor(), time=Date.now();
+   const p=await readySnapshot(2250),id=idFor(), time=Date.now();
    gmPut('request',{id,time});await wait(1600);
    const seen=new Map([[p.id,p]]), problems=[];
    for(const k of all().filter(k=>k.startsWith('reply:'+id+':'))){
@@ -484,7 +574,7 @@ async function scan(){
      if(seen.has(q.id)){problems.push([q.name+' 重复页只计一次',q.name+' counted once across duplicate tabs']);continue}
      seen.set(q.id,q);
    }
-   const verify=snapshot();
+   const verify=await readySnapshot(750);
    if(verify.id!==p.id||verify.name!==p.name)fail(t('读取期间切换了角色，请重读。','The character changed during the scan. Try again.'));
    seen.set(p.id,verify);
    profiles=[...seen.values()];focus=p.id;
