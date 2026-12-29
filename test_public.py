@@ -150,6 +150,27 @@ class Behavior(unittest.TestCase):
         p.click('[data-do=team]')
         expect(p.locator('#note')).to_contain_text('five minutes')
 
+    def test_partial_refresh_cannot_send_a_stale_teammate(self):
+        boot(self.ctx,sample(102))
+        p=self.scan(sample(101))
+        expect(p.locator('[data-do^="who:"]')).to_have_count(2)
+        p.click('[data-do=mimic]')
+        p.clock.set_fixed_time(p.evaluate('Date.now()') / 1000 + 310)
+        p.click('[data-do=recheck]')
+        expect(p.locator('#note')).to_contain_text('Current character refreshed')
+        p.click('[data-do="page:team"]')
+        p.evaluate('() => { window.open=()=>{window.openAttempted=true;return null} }')
+        self.assertFalse(p.evaluate('Boolean(window.openAttempted)'))
+        p.click('[data-do=team]')
+        self.assertFalse(p.evaluate('Boolean(window.openAttempted)'), 'Stale teammate reached LayU handoff')
+        expect(p.locator('#note')).to_contain_text('Demo102')
+        p.select_option('#language','zh')
+        p.click('[data-do=teamfile]')
+        expect(p.locator('#note')).to_contain_text('Demo102')
+        p.select_option('#sel102','skip')
+        team=download(p,'teamfile')
+        self.assertEqual([r['name'] for r in team['players']],['Demo101'])
+
     def test_expired_transfer_and_plain_layu_tab(self):
         p=self.ctx.new_page()
         p.goto(LAYU+'#simulator')
