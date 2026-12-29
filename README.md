@@ -37,4 +37,4 @@ python read_snapshot.py snapshot.json --role Demo --section presets --key 8
 
 「更多工具」保留旧版的配装对照和 LayU 导入。仅在主动发送时传递选中的战斗配置，单房还要传角色标识。模拟结果请在 LayU 查看。[兼容功能、排错与测试](SNAPSHOT.md#使用说明)
 
-本项目由玩家独立维护。
+本项目由玩家独立维护，采用 [MIT 许可证](LICENSE)。许可适用于本项目的原创内容，游戏及第三方资源归各自权利人所有。

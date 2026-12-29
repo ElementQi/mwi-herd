@@ -6,11 +6,14 @@
 
 ## 开发流程
 
-1. 从最新 `main` 建短期 `feat/…`、`fix/…` 或 `docs/…` 分支。保留已有改动，分开提交无关变更。
+提交标题和正文、PR 标题和正文、PR 检查清单统一用英文。Squash 合并前核对最终提交的标题和正文，确保自动生成的文案也使用英文。
+
+1. 从最新 `main` 开始。拼写、排版、链接等简单低风险改动，检查后直接提交到 `main`，在授权范围内推送并核对 CI，无需开 PR。功能、数据格式、权限、隐私、许可证等实质改动走短期分支和 PR。保留已有改动，分开提交无关变更。
 2. 修复问题先用虚构数据复现，再保留回归测试。改脚本时递增 `@version`，保留脚本标识、已保存的偏好与导入路线。纯文档修改不用升版。
 3. **开 PR 前**读 [PR 模板](.github/pull_request_template.md)，检查相对目标分支的完整差异，运行 `git diff --check`。命令行开 PR 也要按模板写明实测结果和未测项。
 4. 在用户授权范围内推送、开 PR 和合并。目标分支是 `main`。检查最新提交的 Ubuntu/Chromium、Windows/Chrome 和其他检查结果。通过后按授权 squash 合并，再核对合并版本与 CI。
 5. CI 只跑检查。正式发版、Greasy Fork 上架或修改同步设置须另行授权。分发前用 Tampermonkey 实装验证真实游戏标签页和两种 LayU 导入，记录未测项。
+6. 合并后及时清理已合并的短期分支并定期复查。核实分支末次提交与已合并 PR 的头提交一致。保留默认分支、受保护分支、开放 PR、工作树在用分支和有后续改动的分支。
 
 ## 验证
 
@@ -26,7 +29,7 @@ python -B test_smoke.py
 
 ## 产品约定
 
-- **中文优先**。首页 `README.md`、首次启动、贡献说明、PR 模板与新增入口默认简体中文，双语并列时中文在前。同步维护 [English README](README.en.md) 与英文界面。保留玩家已选语言和自定义名称。验证跟随系统、浅色、深色及窄屏布局。英文界面同样面向国服。
+- **面向玩家的文本中英双语，中文优先**。首页 `README.md`、首次启动与新增入口默认简体中文。同步维护 [English README](README.en.md)、界面、提示和使用说明的两种语言。保留玩家已选语言和自定义名称。验证跟随系统、浅色、深色及窄屏布局。英文界面同样面向国服。
 - 各角色独立核仓。核实身份和路线匹配，导出前逐个检查选中角色的数据时效。共用预设要提示。
 - 游戏只读。允许生成草稿和标记可见选项，不代玩家点击、保存或向游戏服务器提交操作。用户主动操作后才向 LayU 交付选中的模拟数据。
 - 使用虚构测试数据和截图。公开路线库保持为空。提交、日志和 PR 不含真实角色名、ID、导出文件、个人版、本机路径、凭据或浏览器数据。站点或权限变化须在 PR 说明。
@@ -40,11 +43,14 @@ Read the current README and check `git status --short --branch` before editing. 
 
 ## Development workflow
 
-1. Start a short-lived `feat/…`, `fix/…` or `docs/…` branch from current `main`. Keep unrelated changes separate. Preserve existing work.
+Write commit subjects and bodies, PR titles and descriptions, and PR checklists in English. Review the generated squash commit subject and body before merging to keep the final history in English.
+
+1. Start from current `main`. For simple, low-risk edits such as typos, formatting or links, check the diff, commit directly to `main`, push when authorized and verify CI. Skip the PR for those edits. Use a short-lived branch and PR for substantive changes to behavior, data formats, permissions, privacy or licensing. Keep unrelated changes separate and preserve existing work.
 2. For a bug, reproduce it with synthetic data and keep a regression test. For a userscript change, increment `@version` and preserve script identity, saved preferences and imported routes. Documentation-only changes need no version bump.
 3. **Before opening a PR**, read [the PR template](.github/pull_request_template.md), inspect the complete diff against the base branch and run `git diff --check`. Use the same checklist for CLI-created PRs. Fill in actual results and explain skipped checks.
 4. Push, open a PR or merge only within the user's authorization. Target `main`. Wait for Ubuntu/Chromium and Windows/Chrome CI and review any other reported checks on the latest PR commit. Squash merge when authorized, then verify the merged revision and its CI run.
 5. GitHub CI runs checks only. Greasy Fork publication, releases and sync changes require separate authorization. Before distribution, verify the installed script in Tampermonkey with real game tabs and both LayU handoffs. Record what remains untested.
+6. Clean up merged topic branches after merging and review them periodically. Match the tip to the merged PR head. Keep the default branch, protected branches, branches with open PRs or new work, and branches in use by any worktree.
 
 ## Checks
 
@@ -60,7 +66,7 @@ These tests simulate game tabs, userscript storage and LayU. Report live testing
 
 ## Product boundaries
 
-- Use Simplified Chinese first in the main README, first-run UI, contributor guide, PR template and new entry points. Maintain [English documentation](README.en.md) and UI in parallel. Check System, Light and Dark themes, narrow screens and saved preferences. Preserve player-defined names. English UI does not imply support for another game server.
+- Maintain player-facing text in Simplified Chinese and English, including the UI, messages and guides. Default to Simplified Chinese in the main README, first-run UI and new entry points. Keep the [English README](README.en.md) in sync. Check System, Light and Dark themes, narrow screens and saved preferences. Preserve player-defined names. English UI does not imply support for another game server.
 - Keep inventories separate. Verify character identity, match routes unambiguously and check the age of every selected member before party export. Never silently substitute stale data. Warn when presets are shared.
 - Keep the game read-only. Drafts and highlighting are allowed. Never automate game actions or submit changes to the game server. Only hand off selected simulation data to LayU after a user action.
 - Use fictional fixtures and screenshots. Keep the public route library empty. Exclude real names, IDs, exports, personal builds, local paths, credentials and browser data from commits, logs and PRs. Explain any site or permission change in the PR.

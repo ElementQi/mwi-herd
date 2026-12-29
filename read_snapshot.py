@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Read a local MWI Herd export. Only the requested JSON is written to stdout."""
 import argparse
 import json

@@ -37,4 +37,4 @@ Export saves a local file. It does not send your inventory to an AI service or L
 
 **More tools** retains loadout comparison and LayU handoffs. A manual handoff shares the selected combat setup. A single-room handoff also includes a character identifier. Run simulations in LayU. [Compatibility, troubleshooting and tests](SNAPSHOT.md#usage-notes)
 
-This is an independent community project.
+This independent community project uses the [MIT License](LICENSE) for its original work. The game and third-party materials remain the property of their respective owners.
