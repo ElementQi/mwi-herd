@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+*.json
+*.csv
+*.local
+*.zip
+*.log
+*.png
+!docs/en-dark.png
+!docs/zh-light.png
+.env*
