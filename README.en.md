@@ -20,7 +20,7 @@ MWI Herd is a bilingual Tampermonkey companion for Milky Way Idle Ironcow player
 
 ## Export inventories and all talismans
 
-Click **Export all inventories** or choose **Inventory + all talismans** in the export menu. The script rescans responding tabs before download. If the characters change, check the list and click again. Keep the resulting `MWI-inventory-*.json` private. It also includes game mode, skill levels, available experience, loadouts and Labyrinth settings.
+Click **Export all inventories** or choose **Inventory JSON** in the export menu. The script rescans responding tabs before download. If the characters change, check the list and click again. Keep the resulting `MWI-inventory-*.json` private. It also includes game mode, skill levels, available experience, loadouts and Labyrinth settings.
 
 - Regular items retain `items` and `inventoryRows`. Each character has a separate `talismans` collection, including combat and skilling stones. Slot 0 means unequipped. Multiple loadouts can reference the same ID through `talismanIdMap`.
 - Active modifiers and grades appear in `modifiers`. Locks and unconfirmed rolls are separate in `lockedModifierHrid` and `pendingModifiers`. LayU only receives active modifiers for the selected setup.
