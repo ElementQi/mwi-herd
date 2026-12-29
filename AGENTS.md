@@ -6,6 +6,8 @@
 
 ## 开发流程
 
+提交标题和正文、PR 标题和正文、PR 检查清单统一用英文。Squash 合并前核对最终提交的标题和正文，确保自动生成的文案也使用英文。
+
 1. 从最新 `main` 建短期 `feat/…`、`fix/…` 或 `docs/…` 分支。保留已有改动，分开提交无关变更。
 2. 修复问题先用虚构数据复现，再保留回归测试。改脚本时递增 `@version`，保留脚本标识、已保存的偏好与导入路线。纯文档修改不用升版。
 3. **开 PR 前**读 [PR 模板](.github/pull_request_template.md)，检查相对目标分支的完整差异，运行 `git diff --check`。命令行开 PR 也要按模板写明实测结果和未测项。
@@ -26,7 +28,7 @@ python -B test_smoke.py
 
 ## 产品约定
 
-- **中文优先**。首页 `README.md`、首次启动、贡献说明、PR 模板与新增入口默认简体中文，双语并列时中文在前。同步维护 [English README](README.en.md) 与英文界面。保留玩家已选语言和自定义名称。验证跟随系统、浅色、深色及窄屏布局。英文界面同样面向国服。
+- **面向玩家的文本中英双语，中文优先**。首页 `README.md`、首次启动与新增入口默认简体中文。同步维护 [English README](README.en.md)、界面、提示和使用说明的两种语言。保留玩家已选语言和自定义名称。验证跟随系统、浅色、深色及窄屏布局。英文界面同样面向国服。
 - 各角色独立核仓。核实身份和路线匹配，导出前逐个检查选中角色的数据时效。共用预设要提示。
 - 游戏只读。允许生成草稿和标记可见选项，不代玩家点击、保存或向游戏服务器提交操作。用户主动操作后才向 LayU 交付选中的模拟数据。
 - 使用虚构测试数据和截图。公开路线库保持为空。提交、日志和 PR 不含真实角色名、ID、导出文件、个人版、本机路径、凭据或浏览器数据。站点或权限变化须在 PR 说明。
@@ -39,6 +41,8 @@ Focus on read-only multi-character snapshots for agents and local tools. Preserv
 Read the current README and check `git status --short --branch` before editing. The public project is `ElementQi/mwi-herd`. If working in a copy inside another repository, check its instructions and confirm the Git root before any remote operation.
 
 ## Development workflow
+
+Write commit subjects and bodies, PR titles and descriptions, and PR checklists in English. Review the generated squash commit subject and body before merging to keep the final history in English.
 
 1. Start a short-lived `feat/…`, `fix/…` or `docs/…` branch from current `main`. Keep unrelated changes separate. Preserve existing work.
 2. For a bug, reproduce it with synthetic data and keep a regression test. For a userscript change, increment `@version` and preserve script identity, saved preferences and imported routes. Documentation-only changes need no version bump.
@@ -60,7 +64,7 @@ These tests simulate game tabs, userscript storage and LayU. Report live testing
 
 ## Product boundaries
 
-- Use Simplified Chinese first in the main README, first-run UI, contributor guide, PR template and new entry points. Maintain [English documentation](README.en.md) and UI in parallel. Check System, Light and Dark themes, narrow screens and saved preferences. Preserve player-defined names. English UI does not imply support for another game server.
+- Maintain player-facing text in Simplified Chinese and English, including the UI, messages and guides. Default to Simplified Chinese in the main README, first-run UI and new entry points. Keep the [English README](README.en.md) in sync. Check System, Light and Dark themes, narrow screens and saved preferences. Preserve player-defined names. English UI does not imply support for another game server.
 - Keep inventories separate. Verify character identity, match routes unambiguously and check the age of every selected member before party export. Never silently substitute stale data. Warn when presets are shared.
 - Keep the game read-only. Drafts and highlighting are allowed. Never automate game actions or submit changes to the game server. Only hand off selected simulation data to LayU after a user action.
 - Use fictional fixtures and screenshots. Keep the public route library empty. Exclude real names, IDs, exports, personal builds, local paths, credentials and browser data from commits, logs and PRs. Explain any site or permission change in the PR.
