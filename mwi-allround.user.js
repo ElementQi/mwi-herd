@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         水桶牛 · 一键分析与配装草稿
-// @name:zh-CN   水桶牛 · 一键分析与配装草稿
-// @name:en      MWI Herd · Inventory and Loadout Planner
+// @name:zh-CN   水桶牛 · 角色快照导出
+// @name:en      MWI Herd · Character Snapshot Exporter
 // @namespace    mwi-allround.local
-// @version      0.2.5
-// @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
+// @version      0.3.0
+// @description  一键导出国服多角色 JSON，按角色记录库存、技能、符石、配装与迷宫设置，供 Agent 和本地工具读取。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
-// @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
+// @description:en Export CN game characters as local JSON for agents and tools. Includes items, skills, talismans, loadouts and Labyrinth settings.
 // @match        https://www.milkywayidlecn.com/game*
 // @match        https://layu.shapez.ltd/*
 // @grant        unsafeWindow
@@ -23,6 +23,7 @@
 'use strict';
 const SIM='https://layu.shapez.ltd', GAME='https://www.milkywayidlecn.com';
 const game=location.origin===GAME, win=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+const version='0.3.0';
 if(game?!/^\/game\/?$/.test(location.pathname):location.origin!==SIM||!new URL(location.href).searchParams.has('cowDraft'))return;
 if(document.getElementById('mwi-allround'))return;
 const prefix='water-v1:';
@@ -155,11 +156,12 @@ function readTalismans(state,owner){
  }
  return {all:available?all:null,preset,status:()=>!available?'unavailable':partial?'partial':'complete'};
 }
-function gear(map,owner){
+function gear(map,owner,toolsOnly=false){
  const out={};
  for(const [location,v] of pairs(map)){
    const slot=asSlot(location.split('/').pop());
-   if(!Object.hasOwn(slots,slot)||!v)continue;
+   if(!v)continue;
+   if(toolsOnly?(!slot.endsWith('_tool')||!Object.hasOwn(life,slot.slice(0,-5))):!Object.hasOwn(slots,slot))continue;
    const parts=typeof v==='string'?v.split('::'):[];
    if(parts.length===4&&owner&&String(owner)!==parts[0])fail(t('配装与角色不符，请刷新游戏。','The loadout belongs to another character. Refresh the game.'));
    const hrid=item(parts[2]||v);
@@ -236,6 +238,55 @@ function findGame(expected){
  if(mismatch&&!pending)fail(t('网址与载入的角色不一致，请切回对应角色。','Character does not match the URL.'));
  return {pending:pending?'LOADING':handles?'STATE':root||nodes.length?'CONTEXT':'MOUNT'};
 }
+// Only these game fields enter the local snapshot. Missing sources stay unknown.
+function extraFields(s,stat,abilities){
+ const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+ const actionQueue=Array.isArray(s.characterActions)?s.characterActions.map(a=>({
+   actionHrid:/^\/actions\/[a-z0-9_]+\/[a-z0-9_]+$/.test(a?.actionHrid)?a.actionHrid:null,
+   currentCount:count(a?.currentCount),maxCount:a?.hasMaxCount?count(a.maxCount):null,
+   hasMaxCount:typeof a?.hasMaxCount==='boolean'?a.hasMaxCount:null
+ })):null;
+ function buffs(source,kind){
+   if(!source||typeof source!=='object')return null;
+   return pairs(source).map(([key,v])=>{
+     const hrid=val(v?.hrid??v?.typeHrid??v?.communityBuffTypeHrid??v?.personalBuffTypeHrid??key,kind);
+     const raw=v?.expireTime??v?.expiresAt??v?.endTime;
+     const time=typeof raw==='number'?raw:typeof raw==='string'?Date.parse(raw):NaN;
+     return {hrid:hrid||null,level:count(v?.level??v?.currentLevel??v),
+       expiresAt:Number.isFinite(time)&&Math.abs(time)<=8.64e15?new Date(time).toISOString():null};
+   });
+ }
+ const abilityXp={};
+ for(const [k,v] of pairs(abilities)){
+   const a=ability(v)||ability(k),xp=v?.experience??v?.xp??v?.totalExperience;
+   if(a&&xp!=null&&Number.isFinite(+xp)&&+xp>=0)abilityXp[a]=+xp;
+ }
+ const labSettings={skipThresholds:{}};
+ for(const key of ['maxAttemptsPerRoom','rushForExitFloor','fullAutoFloor']){
+   const n=count(stat['labyrinth'+keyOf(key)]);
+   if(n!=null)labSettings[key]=n;
+ }
+ for(const k of ['autoStartNextRun','shroudAutoUse','manualPathIgnoreSkip']){
+   const v=stat['labyrinth'+keyOf(k)];
+   if(typeof v==='boolean')labSettings[k]=v;
+ }
+ for(const k of ['torch','shroud','beacon']){
+   const hrid=item(stat['labyrinth'+keyOf(k)+'Hrid']);
+   if(hrid)labSettings[k]=hrid;
+ }
+ for(const key of [...Object.keys(life),...Object.keys(foes)]){
+   const threshold=stat['labyrinthSkip'+keyOf(key)];
+   if(Number.isSafeInteger(threshold))labSettings.skipThresholds[key]=threshold;
+ }
+ const skillingDrinks={};
+ for(const key of Object.keys(life)){
+   const drinks=get(s.actionTypeDrinkSlotsDict,'/action_types/'+key);
+   if(drinks!=null)skillingDrinks[key]=arr(3,i=>item(get(drinks,i))||null);
+ }
+ return {actionQueue,abilityXp,labSettings,skillingDrinks,
+   communityBuffs:buffs(s.communityBuffs??s.communityBuffMap??s.communityBuffDict,'community_buff_types'),
+   personalBuffs:buffs(s.characterBuffs,'personal_buff_types')};
+}
 function snapshot(){
  const url=new URL(win.location.href), ids=url.searchParams.getAll('characterId');
  const id=ids[0];
@@ -282,6 +333,7 @@ function snapshot(){
    if(!positive(p?.id,Number.MAX_SAFE_INTEGER))continue;
    const st=stones.preset(p);
    presets[p.id]={...parseSetup({...p,slottedTalismans:st.resolved},abilityLevels,id),
+     tools:gear(p.wearableMap??p.equipment,id,true),
      talismanIdMap:st.ids,name:String(p.name||p.id),type:val(p.actionTypeHrid,'action_types')};
  }
  const achievements=Object.fromEntries(pairs(s.characterAchievementMap).filter(([k,a])=>val(k,'achievements')&&a.isCompleted).map(([k])=>[k,true]));
@@ -295,7 +347,8 @@ function snapshot(){
  if(!s.characterHouseRoomDict||!s.characterGuildBuffDict||!s.characterAchievementMap)warnings.push(['房间、神龛或成就数据不完整','Room, shrine or achievement data incomplete']);
  return {id,name:String(name),observedAt:new Date().toISOString(),skills,skillXp,gameMode,items,inventoryRows:bag.length,
     talismans:stones.all,talismanStatus:stones.status(),
-    abilityLevels,lab,roomIds,crate,current,presets,houseRooms,guildBuffs,achievements,warnings};
+    abilityLevels,lab,roomIds,crate,current,presets,houseRooms,guildBuffs,achievements,warnings,
+    ...extraFields(s,stat,s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities)};
 }
 
 return {snapshot,life,combat,slots,foes,item,ability,num,positive,fail,asSlot,parseSetup};
@@ -472,7 +525,16 @@ shadow.innerHTML=`<style>
 button:hover,select:hover{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.55;cursor:wait}
 button.on,.primary,button.on:hover,.primary:hover{color:var(--on);background:var(--action);border-color:var(--action);font-weight:600}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#open{filter:drop-shadow(0 4px 10px #14293844)}section{width:min(470px,94vw);border:1px solid var(--edge);border-radius:16px;background:var(--base);box-shadow:0 12px 40px #071d3338;max-height:84dvh;overflow:auto}
+#launcher{filter:drop-shadow(0 4px 10px #14293844);display:flex;gap:3px}
+#launcher[hidden],#quick[hidden]{display:none}
+section{width:min(470px,94vw);border:1px solid var(--edge);border-radius:16px;background:var(--base);box-shadow:0 12px 40px #071d3338;max-height:84dvh;overflow:auto}
+.snapshot{margin:0;padding:12px}.snapshot h3{margin:0}.snapshot table{margin:8px 0;width:100%;table-layout:fixed}
+.snapshot th{font-size:12px;color:var(--faint);font-weight:500;text-align:right}
+.snapshot td{text-align:right;font-variant-numeric:tabular-nums}
+.snapshot :is(th,td):first-child{width:37%;text-align:left}
+.snapshot td small{display:block}.snapshot button{width:100%;margin:6px 0}
+.snapshot .warn{margin:6px 0;font-size:13px}
+#extras>summary{font-weight:600}#extras[open]>summary{margin-bottom:10px}
 header,.row,nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}header{padding:12px 14px;border-bottom:1px solid var(--edge);background:var(--surface)}
 header b{font-size:18px;letter-spacing:.2px;margin-right:auto;color:var(--accent)}header select{font-size:13px}
 #body{padding:12px;overflow-wrap:anywhere}nav{margin:12px 0}nav button{flex:1;white-space:nowrap;padding:6px}
@@ -482,13 +544,13 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 #note{margin:0;padding:9px 12px;color:var(--warn);background:var(--notice);overflow-wrap:anywhere;max-height:16vh;overflow:auto}#note:empty{display:none}
 @media(max-width:550px){:host{right:6px;top:6%;font-size:13px}section{max-height:89dvh}#body,header{padding:9px}button,select{padding:6px 7px}nav button{padding:6px 3px}td{font-size:12px}}
 </style>
-<button id="open" class="primary"></button>
+<div id="launcher"><button id="quick" class="primary" hidden></button><button id="open"></button></div>
 <section hidden><header>
 <b id="brand"></b>
 <select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
-<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.5</small></div>
+<div class="row" style="width:100%"><button id="scan"></button><button id="side"></button><small>MWI Herd · 0.3.0</small></div>
 </header>
 <div id="note" role="status"></div><div id="body"></div></section>`;
 document.body.append(host);
@@ -505,7 +567,9 @@ function repaint(){
  const names=[t('跟随系统','System'),t('浅色','Light'),t('深色','Dark')];
  [...$('#theme').options].forEach((o,i)=>o.textContent=names[i]);
  $('#brand').textContent=t('水桶牛','MWI Herd');
- $('#open').textContent=t('水桶牛 · 分析','MWI Herd · Scan');
+ $('#quick').hidden=!game;
+ $('#quick').textContent=t('水桶牛 · 导出快照','MWI Herd · Export');
+ $('#open').textContent=game?t('预览','Preview'):t('打开水桶牛','Open MWI Herd');
  $('#scan').textContent=t('一键重读','Rescan tabs');
  $('#side').textContent=t('移边','Switch sides');
  $('#close').textContent=t('收起','Hide');
@@ -535,7 +599,7 @@ GM_addValueChangeListener(prefKey,(_k,_prev,next,remote)=>{
 darkQuery.addEventListener('change',palette);
 repaint();
 const note=msg=>$('#note').textContent=msg;
-function visible(v){$('section').hidden=!v;$('#open').hidden=v}
+function visible(v){$('section').hidden=!v;$('#launcher').hidden=v}
 $('#close').onclick=()=>visible(false);
 $('#side').onclick=()=>{
  const left=host.style.left;
@@ -619,6 +683,7 @@ GM_addValueChangeListener(prefix+'request',async (_k,_old,req,remote)=>{
 });
 let profiles=[],focus='',page='overview',target='mimic',sourceId='',drafts={},chosen={},notice=[],loaded=null,roomLevel=190;
 const current=()=>profiles.find(p=>p.id===focus);
+let showTools=false, scanInfo=null;
 const rooms={mimic:'宝箱怪',...Object.fromEntries(Object.keys(necklaces).map(k=>[k,life[k]]))};
 const maps={golem_cave:'魔像洞穴',sorcerers_tower:'巫师塔',infernal_abyss:'地狱深渊'};
 Object.assign(labels,maps);
@@ -640,17 +705,19 @@ async function scan(){
    const p=await readySnapshot(2250),id=idFor(), time=Date.now();
    gmPut('request',{id,time});await wait(1600);
    const seen=new Map([[p.id,p]]), problems=[];
+   let unreadableReplies=0,duplicateReplies=0;
    for(const k of all().filter(k=>k.startsWith('reply:'+id+':'))){
      const reply=gmGet(k);remove(k);
-     if(!reply?.data){problems.push(['另有页面未就绪','Another tab is not ready']);continue}
+     if(!reply?.data){unreadableReplies++;problems.push(['另有页面未就绪','Another tab is not ready']);continue}
      const q=reply.data;
-     if(seen.has(q.id)){problems.push([q.name+' 重复页只计一次',q.name+' counted once across duplicate tabs']);continue}
+     if(seen.has(q.id)){duplicateReplies++;problems.push([q.name+' 重复页只计一次',q.name+' counted once across duplicate tabs']);continue}
      seen.set(q.id,q);
    }
    const verify=await readySnapshot(750);
    if(verify.id!==p.id||verify.name!==p.name)fail(t('读取期间切换了角色，请重读。','The character changed during the scan. Try again.'));
    seen.set(p.id,verify);
    profiles=[...seen.values()];focus=p.id;
+   scanInfo={characters:profiles.length,unreadableReplies,duplicateReplies};
    if(loaded){
      try{loadConfig(loaded)}catch{loaded=null;drafts={};chosen={};problems.push(['原文件和本轮角色不匹配，已移除草稿','The saved route did not match this scan. Draft cleared.'])}
    }
@@ -842,21 +909,36 @@ function addFiles(list){
  if(sign(next).length>2000000)fail(t('路线库超过 2 MB，请清理后再加。','Route library exceeds 2 MB. Clear space before importing.'));
  gmPut('library',Object.fromEntries(Object.entries(next).filter(([k,v])=>v!==bundled[k])));library=next;
 }
+function preview(){
+ const headings=lang==='zh'?['角色','背包','符石','技能','预设']:['Character','Bag','Stones','Skills','Sets'];
+ const rows=profiles.map(q=>`<tr><td><b>${esc(q.name)}</b><small>${modeName(q.gameMode)}</small></td>
+ <td>${q.inventoryRows}</td><td>${q.talismans?.length??'?'}${q.talismanStatus==='complete'?'':' ⚠'}</td>
+ <td>${Object.keys(q.skills).length}</td><td>${Object.keys(q.presets).length}</td></tr>`).join('');
+ const warnings=[...notice.map(pair=>t(...pair)),...profiles.flatMap(q=>q.warnings.map(pair=>q.name+' · '+t(...pair)))];
+ return `<article class="snapshot"><h3>${t('角色快照','Character snapshot')} · ${profiles.length}</h3>
+ <small>${t('仅统计已响应的角色。背包按物品行计，穿戴件另存。','Responding characters only. Bag counts exclude equipped items.')}</small>
+ <table><thead><tr>${headings.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table>
+ ${warnings.length?'<div class="warn">'+warnings.map(esc).join('<br>')+'</div>':''}
+ ${button('inventory',t('合并库存 JSON','Inventory JSON'),true)}
+ <small>${t('导出前会重读。文件含角色名和配装，只交给信任的 Agent。','Tabs are rescanned before export. Share names and loadouts only with a trusted agent.')}</small></article>`;
+}
 function render(){
  const p=current();if(!p)return;
  const tabs=[['overview',t('实仓分析','Overview')],['draft',t('配装草稿','Draft')],['team',t('队伍 → LayU','Party → LayU')]];
  const options=Object.keys(library).map((k,i)=>[i,routeTitle(k)]);
  const body=page==='overview'?overview(p):page==='draft'?draftView(p):teamView();
- $('#body').innerHTML=`<div class="row">${profiles.map(q=>`<button data-do="who:${q.id}" class="${p===q?'on':''}">${esc(q.name)}</button>`).join('')}</div>
+ $('#body').innerHTML=`${preview()}<details id="extras" ${showTools?'open':''}><summary>${t('更多工具','More tools')}</summary>
+ <div class="row">${profiles.map(q=>`<button data-do="who:${q.id}" class="${p===q?'on':''}">${esc(q.name)}</button>`).join('')}</div>
  <small>${modeName(p.gameMode)} · ${t('本轮 ','Scanned ')}${profiles.length}${t(' 个角色 · ',' characters · ')}${esc(new Date(p.observedAt).toLocaleTimeString(lang))} · ${p.inventoryRows}${t(' 条仓库',' inventory rows')}</small>
- <div class="warn">${esc([...notice,...p.warnings].map(v=>Array.isArray(v)?t(...v):v).join(' · '))}</div>
  <nav>${tabs.map(([k,t])=>`<button data-do="page:${k}" class="${page===k?'on':''}">${t}</button>`).join('')}</nav>
- <div class="row">${button('add',t('＋ 导入路线','+ Import routes'))}${button('exportAll',t('导出全量库存','Export all inventories'))}<input multiple hidden id="files" type="file" accept=".json">
+ <div class="row">${button('add',t('＋ 导入路线','+ Import routes'))}<input multiple hidden id="files" type="file" accept=".json">
  ${options.length?select('library',[['',t('选择本地路线…','Choose a saved route…')],...options],''):''}
  ${loaded?button('unload',t('退出路线','Exit route')):''}</div>
  ${loaded?t('<small>已应用 · ','<small>Applied · ')+esc(routeTitle(Object.keys(library).find(k=>library[k]===loaded)||t('本地路线','Local route')))+'</small>':''}
  ${body}
- <details><summary>${t('数据与导出','Data and JSON exports')}</summary><p>${t('导出前会重读各号。文件仅供本机分析，请勿公开。','Export rescans all responding tabs. Keep files private.')}</p><div class="row">${button('inventory',t('合并库存 JSON','Inventory JSON'),true)}${button('report',t('分析快照 JSON','Analysis'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details>`;
+ <details><summary>${t('兼容与设置','Compatibility and settings')}</summary><div class="row">${button('report',t('旧版分析 JSON','Legacy analysis JSON'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details></details>`;
+ const extras=$('#extras');
+ extras.ontoggle=()=>{if(extras.isConnected)showTools=extras.open};
  $('#files').onchange=async e=>{
    try{
      const files=[...e.target.files];if(!files.length)return;
@@ -901,21 +983,22 @@ function unload(){
  const id=new URL(location.href).searchParams.get('characterId');
  if(profiles.some(p=>p.id===id))focus=id;
 }
-async function exportSnapshot(kind){
+async function exportSnapshot(kind,quick=false){
  if($('#scan').disabled)return;
  const prior=profiles;
  await scan();
- if(prior.length!==profiles.length||prior.some(old=>!profiles.some(p=>p.id===old.id&&p.name===old.name))){
+ if(quick&&scanInfo.unreadableReplies)fail(t('部分标签页未就绪。请重读，或核对列表后手动导出。','Some tabs were not ready. Rescan or review the list before exporting.'));
+ if(prior.length&&(prior.length!==profiles.length||prior.some(old=>!profiles.some(p=>p.id===old.id&&p.name===old.name)))){
    fail(t('响应的角色变了，请核对新列表后重新导出。','Responding characters changed. Review the list and export again.'));
  }
  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
  if(kind==='inventory'){
    // Keep v1 item rows and counts intact. Talismans have their own collection.
    const entries=profiles.map(({id,...snapshot})=>({...snapshot,schema:'mwi-inventory-v1'}));
-   download({schema:'mwi-inventory-group-v1',profiles:entries},'MWI-inventory-'+entries.length+'-'+stamp);
+   download({schema:'mwi-inventory-group-v1',exportedAt:new Date().toISOString(),
+     exporter:{name:'MWI Herd',version},scan:scanInfo,profiles:entries},'MWI-inventory-'+entries.length+'-'+stamp);
  }else download({schema:'mwi-allround-v1',profiles},'MWI-analysis-'+stamp);
- const counts=profiles.map(p=>p.name+' '+(p.talismans?.length??'?')+(p.talismanStatus==='complete'?'':' ⚠'));
- note(t('已请求下载。各号符石 · ','Download requested. Talismans · ')+counts.join(' / '));
+ note(t('已请求下载，角色数 ','Download requested. Characters · ')+profiles.length);
 }
 bind($('#body'),async act=>{
  const [cmd,v]=act.split(':'),p=current();
@@ -929,7 +1012,7 @@ bind($('#body'),async act=>{
    if(win.confirm(t('清除自行导入的路线？内置路线会保留。','Clear imported routes? Built-in routes will remain.'))){remove('library');library={...bundled};unload();render()}return;
  }
  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
- if(cmd==='inventory'||cmd==='report'||cmd==='exportAll')return exportSnapshot(cmd==='report'?'report':'inventory');
+ if(cmd==='inventory'||cmd==='report')return exportSnapshot(cmd);
  const live=ownCheck();
  if(cmd==='recheck'){
    if(p.id!==live.id)fail(t('请在该角色自己的页面核对，或用一键重读刷新全队。','Use this character’s tab or rescan the whole party.'));
@@ -953,6 +1036,11 @@ bind($('#body'),async act=>{
  }
 });
 refreshBody=render;
+$('#quick').onclick=e=>{
+ if(!e.isTrusted)return;
+ showTools=false;
+ exportSnapshot('inventory',true).catch(notifyError);
+};
 $('#open').onclick=()=>scan().catch(notifyError);
 $('#scan').onclick=()=>scan().catch(notifyError);
 })();
