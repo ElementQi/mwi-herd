@@ -99,6 +99,107 @@ class Behavior(unittest.TestCase):
         expect(other.locator('#open')).to_have_text('MWI Herd · Scan')
         self.assertEqual(other.input_value('#language'),'en')
 
+    def test_full_inventory_includes_unslotted_stones_and_live_changes(self):
+        state=sample(101)
+        state['character']['gameMode']='ironcow'
+        state['characterSkillMap']['/skills/attack']['experience']=123456.75
+        mod={'hrid':'/talisman_modifiers/attack_experience','grade':3}
+        active=dict(id=41,talismanTypeHrid='/talisman_types/combat',modifiers=[mod],slotIndex=1,
+                    lockedModifierHrid=mod['hrid'],pendingModifiers=[dict(mod,grade=6)],privateField='NEVER_EXPORT')
+        spare=dict(id=42,talismanTypeHrid='/talisman_types/skilling',slotIndex=0,groupNumber=2,
+                   modifiers=[dict(hrid='/talisman_modifiers/brewing_speed',grade=2)])
+        state['characterTalismanMap']={'41':active,'42':spare}
+        state['characterLoadoutDict']['55'].update(talismanIdMap={'1':'42'},slottedTalismans=[])
+        state['characterLoadoutDict']['56']=dict(id=56,name='Other',talismanIdMap={'1':42})
+        p=self.scan(state)
+        # A new roll is made after opening the panel, before clicking Export.
+        p.evaluate("""() => {
+          const all = new Map(Object.values(fixture.characterTalismanMap).map(x=>[x.id,x]));
+          all.set(43,{...all.get(41),id:43,slotIndex:0,modifiers:[...all.get(41).modifiers,
+            {hrid:'/talisman_modifiers/melee_accuracy',grade:1}]});
+          fixture.characterTalismanMap=all;
+        }""")
+        profile=download(p,'exportAll')['profiles'][0]
+        self.assertIn('talismans',profile)
+        stones={x['id']:x for x in profile['talismans']}
+        self.assertEqual(set(stones),{41,42,43})
+        self.assertEqual(len(profile['talismans']),3)
+        self.assertEqual(profile['gameMode'],'ironcow')
+        self.assertEqual(profile['skillXp']['attack'],123456.75)
+        self.assertEqual(profile['inventoryRows'],len(state['characterItemMap']))
+        self.assertEqual(stones[41]['lockedModifierHrid'],mod['hrid'])
+        self.assertEqual(stones[41]['pendingModifiers'][0]['grade'],6)
+        self.assertEqual(stones[42]['slotIndex'],0)
+        self.assertEqual(stones[42]['groupNumber'],2)
+        self.assertEqual(len(stones[43]['modifiers']),2)
+        for key in ['55','56']:
+            self.assertEqual(profile['presets'][key]['talismanIdMap'],{'1':42})
+            self.assertEqual(profile['presets'][key]['slottedTalismans'][0]['modifiers'],spare['modifiers'])
+        self.assertEqual(profile['talismanStatus'],'complete')
+        expect(p.locator('#body')).to_contain_text('G6')
+        expect(p.locator('#body')).to_contain_text('cores to craft 0')
+        p.select_option('#language','zh')
+        for text in ['铁牛','攻击经验 G3','近战精准度 G1','冲泡速度 G2','待确认','锁定']:
+            expect(p.locator('#body')).to_contain_text(text)
+        p.select_option('#language','en')
+        p.click('[data-do="page:team"]')
+        player=download(p,'teamfile')['players'][0]
+        self.assertEqual(player['slottedTalismans'],[dict(slotIndex=1,talismanTypeHrid=active['talismanTypeHrid'],modifiers=[mod])])
+        self.assertNotIn('talismans',player)
+        self.assertNotIn('pendingModifiers',str(player))
+
+    def test_four_tabs_and_reused_talisman_ids(self):
+        tabs=[]
+        for i in range(101,105):
+            state=sample(i)
+            state['character']['gameModeHrid']='/game_modes/'+('standard' if i==104 else 'ironcow')
+            state['characterTalismanDict']={'8':dict(talismanTypeHrid='/talisman_types/combat',
+                modifiers=[dict(hrid='/talisman_modifiers/thorns',grade=i-100)])}
+            tabs.append(boot(self.ctx,state))
+        p=tabs[0]
+        p.click('#open')
+        expect(p.locator('[data-do^="who:"]')).to_have_count(4)
+        p.locator('#body summary').last.click()
+        group=download(p,'inventory')
+        self.assertEqual(len(group['profiles']),4)
+        for profile in group['profiles']:
+            number=int(profile['name'][-1])
+            self.assertEqual(profile['gameMode'],'standard' if number==4 else 'ironcow')
+            self.assertEqual(profile['talismans'][0]['id'],8)
+            self.assertEqual(profile['talismans'][0]['modifiers'][0]['grade'],number)
+        tabs[-1].close()
+        p.click('[data-do=exportAll]')
+        expect(p.locator('#note')).to_contain_text('响应的角色变了')
+        expect(p.locator('[data-do^="who:"]')).to_have_count(3)
+
+    def test_talisman_coverage_and_character_boundaries(self):
+        p=self.scan(sample(101))
+        def export():
+            info=p.locator('#body details').last
+            if not info.evaluate('el=>el.open'):
+                info.locator('summary').click()
+            return download(p,'report')['profiles'][0]
+        missing=export()
+        self.assertIsNone(missing['talismans'])
+        self.assertEqual(missing['talismanStatus'],'unavailable')
+        p.evaluate('fixture.characterTalismans=[]')
+        empty=export()
+        self.assertEqual(empty['talismans'],[])
+        self.assertEqual(empty['talismanStatus'],'complete')
+        p.evaluate("""() => {
+            fixture.characterTalismans=[{id:7,talismanTypeHrid:'/talisman_types/combat',
+              modifiers:[{hrid:'/talisman_modifiers/thorns',grade:0}]}];
+            fixture.characterLoadoutDict[55].talismanIdMap={1:88};
+        }""")
+        partial=export()
+        self.assertEqual(partial['talismanStatus'],'partial')
+        self.assertEqual(partial['presets']['55']['talismanIdMap'],{'1':88})
+        self.assertEqual(partial['presets']['55']['slottedTalismans'],[])
+        p.evaluate('fixture.characterTalismans[0].characterId=102')
+        p.click('#scan')
+        expect(p.locator('#note')).to_contain_text('another character')
+        expect(p.locator('[data-do=inventory]')).to_have_count(0)
+
     def test_isolated_chrome_world_and_rescan(self):
         # The game owns the DOM's JS properties. The userscript has its own wrappers.
         p=self.ctx.new_page()

@@ -18,6 +18,14 @@ MWI Herd is a bilingual Tampermonkey companion for Milky Way Idle Ironcow player
 2. Refresh each open game tab in the same browser profile. Each game URL must include its own `characterId`. Click **水桶牛 · 分析** (**MWI Herd · Scan** in English) in any tab. Check the character names and scan time. Wake sleeping tabs and rescan if a character is missing.
 3. New installations open in Simplified Chinese, regardless of your browser language. Choose **EN** in the header once to keep using English. Choose **System**, **Light** or **Dark**. Preferences persist across sessions and sync between open tabs. The theme affects the assistant only.
 
+## Export inventories and all talismans
+
+Click **Export all inventories** or choose **Inventory + all talismans** in the export menu. The script rescans responding tabs before download. If the characters change, check the list and click again. Keep the resulting `MWI-inventory-*.json` private. It also includes game mode, skill levels, available experience, loadouts and Labyrinth settings.
+
+- Regular items retain `items` and `inventoryRows`. Each character has a separate `talismans` collection, including combat and skilling stones. Slot 0 means unequipped. Multiple loadouts can reference the same ID through `talismanIdMap`.
+- Active modifiers and grades appear in `modifiers`. Locks and unconfirmed rolls are separate in `lockedModifierHrid` and `pendingModifiers`. LayU only receives active modifiers for the selected setup.
+- `talismanStatus` is `complete` for a readable collection with no detected gaps, `partial` for incomplete records or preset references, and `unavailable` for a missing collection. The latter two show ⚠. Older files without this field require a fresh export.
+
 ## If the scan cannot find a character
 
 Reload each open game tab once after updating. Check the full version in the panel. The assistant waits briefly for the game to load. If the browser isolates the userscript, a one-time page reader returns the current character’s game fields. You do not need to open Inventory or paste code into the console.
@@ -28,7 +36,7 @@ Reload each open game tab once after updating. Check the full version in the pan
 
 ## Plan a run
 
-- **Overview** shows all 17 skill levels, your lowest skills, Labyrinth entries, torch batches, and material gaps for a belt and two spare cores. Levels 110, 115 and 126 are planning milestones. Check your actual loadout and room results before investing.
+- **Overview** shows talismans, all 17 skill levels, your lowest skills, Labyrinth entries, torch batches, and material gaps for a belt and two combat talismans. Owned combat talismans and spare cores count toward this target. Levels 110, 115 and 126 are planning milestones. Check your actual loadout and room results before investing.
 - **Draft** compares the Mimic setup or skilling necklace choices with your assigned presets. Check shared loadouts before splitting them. A highlighted item still requires a manual selection in the game. Each slot can save immediately.
 - **Import routes** accepts one or more named `mwi-vue-group` or `mwi-vue-solo` JSON files. It matches character names, preserves party order and uses scanned ability levels when available. The public build starts with an empty library.
 - **Party → LayU** lets you choose the current gear, a saved loadout or an imported route per character. Scrolls are off by default. Save your previous simulator draft, then confirm **Replace draft** in the new tab. Review the map and supplies before starting. If the interface has changed, download the JSON and import it manually.
