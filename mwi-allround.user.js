@@ -3,7 +3,7 @@
 // @name:zh-CN   水桶牛 · 一键分析与配装草稿
 // @name:en      MWI Herd · Inventory and Loadout Planner
 // @namespace    mwi-allround.local
-// @version      0.2.4
+// @version      0.2.5
 // @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
 // @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
@@ -488,7 +488,7 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 <select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
-<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.4</small></div>
+<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.5</small></div>
 </header>
 <div id="note" role="status"></div><div id="body"></div></section>`;
 document.body.append(host);
@@ -856,7 +856,7 @@ function render(){
  ${loaded?button('unload',t('退出路线','Exit route')):''}</div>
  ${loaded?t('<small>已应用 · ','<small>Applied · ')+esc(routeTitle(Object.keys(library).find(k=>library[k]===loaded)||t('本地路线','Local route')))+'</small>':''}
  ${body}
- <details><summary>${t('数据与导出','Data and JSON exports')}</summary><p>${t('导出会重新读取各号。含全部符石、技能、预设和库存，仅供本机分析，请勿公开。','Export rescans tabs and includes all talismans, skills, loadouts and inventory. Keep files private.')}</p><div class="row">${button('inventory',t('合并库存 JSON（含全部符石）','Inventory + all talismans'),true)}${button('report',t('分析快照 JSON','Analysis'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details>`;
+ <details><summary>${t('数据与导出','Data and JSON exports')}</summary><p>${t('导出前会重读各号。文件仅供本机分析，请勿公开。','Export rescans all responding tabs. Keep files private.')}</p><div class="row">${button('inventory',t('合并库存 JSON','Inventory JSON'),true)}${button('report',t('分析快照 JSON','Analysis'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details>`;
  $('#files').onchange=async e=>{
    try{
      const files=[...e.target.files];if(!files.length)return;
