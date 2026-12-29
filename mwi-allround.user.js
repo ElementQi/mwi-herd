@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         水桶牛 · 一键分析与配装草稿
-// @name:en      MWI Herd · Inventory and Loadout Planner
 // @name:zh-CN   水桶牛 · 一键分析与配装草稿
+// @name:en      MWI Herd · Inventory and Loadout Planner
 // @namespace    mwi-allround.local
-// @version      0.2.1
+// @version      0.2.2
 // @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
 // @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
@@ -27,7 +27,7 @@ if(document.getElementById('mwi-allround'))return;
 const prefix='water-v1:';
 const prefKey=prefix+'preferences';
 const prefs=GM_getValue(prefKey,{})||{};
-let lang=['zh','en'].includes(prefs.lang)?prefs.lang:(navigator.language.toLowerCase().startsWith('zh')?'zh':'en');
+let lang=prefs.lang==='en'?'en':'zh';
 let theme=['auto','dark','light'].includes(prefs.theme)?prefs.theme:'auto';
 const t=(zh,en)=>lang==='en'?en:zh;
 const life={milking:'挤奶',foraging:'采摘',woodcutting:'伐木',cheesesmithing:'奶酪锻造',crafting:'制作',tailoring:'缝纫',cooking:'烹饪',brewing:'冲泡',alchemy:'炼金',enhancing:'强化'};
@@ -322,7 +322,7 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 <button id="open" class="primary"></button>
 <section hidden><header>
 <b id="brand"></b>
-<select id="language" aria-label="Language / 语言"><option value="zh">中文</option><option value="en">EN</option></select>
+<select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
 <div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2</small></div>

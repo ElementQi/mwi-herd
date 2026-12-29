@@ -1,45 +1,45 @@
-# MWI Herd · 水桶牛
+# 水桶牛 · MWI Herd
 
-**English** · [简体中文](README.zh-CN.md) · [Install the userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js)
+**简体中文** · [English](README.en.md) · [安装油猴脚本](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js)
 
-MWI Herd is a bilingual Tampermonkey companion for Milky Way Idle Ironcow players. Read your open character tabs in one scan, compare what each character actually owns with a loadout, and send a draft to LayU for simulation.
+水桶牛是为银河奶牛放置铁牛玩家做的双语 Tampermonkey 助手。一次读取多个角色，逐号核对装备和材料缺口，把配装草稿送到 LayU 复测。
 
-**Supported sites** · [CN game client](https://www.milkywayidlecn.com/) and [LayU](https://layu.shapez.ltd/#simulator). The interface supports English and Simplified Chinese. This build runs on the CN game domain only.
+**适用站点** · [国服游戏页](https://www.milkywayidlecn.com/) 和 [LayU 模拟器](https://layu.shapez.ltd/#simulator)。界面支持简体中文和英文。当前版本只匹配国服游戏域名。
 
-| English · Dark | 简体中文 · 浅色 |
+| 中文 · 浅色 | English · Dark |
 | --- | --- |
-| ![English inventory and skill overview in dark mode](docs/en-dark.png) | ![中文技能与库存浅色界面](docs/zh-light.png) |
+| ![中文浅色界面](docs/zh-light.png) | ![英文深色界面](docs/en-dark.png) |
 
-*Screenshots use fictional characters.*
+*截图使用虚构角色。*
 
-## Get started
+## 第一次使用
 
-1. Install Tampermonkey, then open the [userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js). Review the site permissions and confirm installation. If the link shows source code, save the `.user.js` file and import it from the Tampermonkey dashboard.
-2. Refresh each open game tab in the same browser profile. Each game URL must include its own `characterId`. Click **MWI Herd · Scan** in any tab. Check the character names and scan time. Wake sleeping tabs and rescan if a character is missing.
-3. Choose **EN** or **中文** in the header. The first visit follows the browser language, with English as the fallback. Choose **System**, **Light** or **Dark**. Preferences persist across sessions and sync between open tabs. The theme affects the assistant only.
+1. 安装 Tampermonkey，打开[油猴脚本](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js)，核对域名和权限后确认安装。如果浏览器显示源码，保存为 `.user.js` 文件后从管理面板导入。
+2. 刷新同一浏览器配置中所有角色游戏页。各页地址要带自己的 `characterId`。任选一页点「水桶牛 · 分析」，核对角色名和读取时间。休眠页面可能不响应，激活后点「一键重读」。
+3. 首次打开默认使用简体中文。需要英文时，在标题栏选「EN」。更新脚本会保留已保存的语言选择。主题可选「跟随系统」「浅色」「深色」。语言和主题会保存在脚本管理器中，并同步到打开的标签页。主题只影响助手面板。
 
-## Plan a run
+## 从分析到复测
 
-- **Overview** shows all 17 skill levels, your lowest skills, Labyrinth entries, torch batches, and material gaps for a belt and two spare cores. Levels 110, 115 and 126 are planning milestones. Check your actual loadout and room results before investing.
-- **Draft** compares the Mimic setup or skilling necklace choices with your assigned presets. Check shared loadouts before splitting them. A highlighted item still requires a manual selection in the game. Each slot can save immediately.
-- **Import routes** accepts one or more named `mwi-vue-group` or `mwi-vue-solo` JSON files. It matches character names, preserves party order and uses scanned ability levels when available. The public build starts with an empty library.
-- **Party → LayU** lets you choose the current gear, a saved loadout or an imported route per character. Scrolls are off by default. Save your previous simulator draft, then confirm **Replace draft** in the new tab. Review the map and supplies before starting. If the interface has changed, download the JSON and import it manually.
-- For the **Mimic**, compare the original and proposed loadouts at the same room level. The room handoff requires the matching character in LayU.
+- **实仓分析**分别列出每号 17 项技能、最低三项、迷宫入场次数、普通火把补做批次，以及腰带与两颗备用核心的材料缺口。110、115 和 126 是阶段参考，投入前还要看装备与过房实测。
+- **配装草稿**对照宝箱怪和生活项链候选。先看房间是否共用预设，再决定是否拆分。点右侧名称能定位已显示的原生选项，实际游戏选择由玩家确认。每个槽位都可能立即保存。
+- **导入路线**支持多选带角色名的 `mwi-vue-group` 或 `mwi-vue-solo` JSON。按角色名匹配，沿用路线站位，优先采用本轮读到的技能等级。公开版首次安装时路线库为空。
+- **队伍 → LayU** 可逐号选当前穿戴、已有配装、导入路线或不带入。默认关闭战斗卷轴。发送前请先保存模拟器旧草稿，在新标签页确认替换后核对地图、吃喝和技能，自行开始模拟。如果网页界面有变，可下载 JSON 手动导入。
+- **宝箱怪单房**可在同一房间等级下把原装和草稿分别送到 LayU。请先切换到对应角色。
 
-## Privacy and limitations
+## 数据与权限
 
-The script reads selected fields from the loaded game UI. It does not submit game actions, save equipment or run battles. Its page adapters can break after a client update. Missing inventory, skills or tabs can affect the results.
+助手只从已经加载的游戏界面读取所需字段，不代替玩家操作游戏、保存装备或开战。游戏页面更新可能导致读取失败。请留意缺号、缺件和技能缺失提示。
 
-Tab replies and pending transfers use temporary userscript storage. Imported routes and preferences persist locally. **Data and JSON exports** includes an option to clear saved routes. Keep inventory exports and analysis snapshots private.
+跨标签页回复和待发送数据会短暂保存在脚本存储中。自行导入的路线和界面偏好会长期保留，可从「数据与导出」清除已保存路线。库存和分析快照含角色信息，请勿公开。
 
-Sending a draft to LayU shares the selected names and combat configuration. A single-room handoff also includes the character ID and Labyrinth upgrades. Inventory stays local. There is no analytics service. Use synthetic data or redact character details in issues.
+主动发送给 LayU 时，所选角色名与战斗配置会交给该站点。单房还会发送对应角色 ID 与迷宫增益。库存留在本地。脚本不收集遥测。提交问题时请使用虚构数据或遮盖个人信息。
 
-## Offline checks
+## 离线验证
 
-Run `node --check mwi-allround.user.js` and `python -B -m unittest -v test_public` for the public build checks. [GitHub Actions](https://github.com/ElementQi/mwi-herd/actions/workflows/ci.yml) runs both checks and the browser suite on pull requests to main and on main pushes. The workflow has read-only repository permissions and does not publish scripts.
+运行 `node --check mwi-allround.user.js` 和 `python -B -m unittest -v test_public` 检查通用版。[GitHub Actions](https://github.com/ElementQi/mwi-herd/actions/workflows/ci.yml) 在提交到 main 和针对 main 的 PR 上运行这两项与浏览器测试。工作流只有仓库读取权限，不负责发版。
 
-Use a short-lived branch for each change. Check the diff, wait for both OS jobs and squash merge. Before a public release, test the actual installed script in Tampermonkey with one and several CN game tabs, compare inventories by character, and verify both LayU handoffs manually. Confirm the version increased and distribution contains no personal presets.
+日常改动使用短期分支，检查差异并等两个系统的测试通过后再 squash 合并。上架前用 Tampermonkey 实装检查国服单标签页和多角色读取、逐号库存与两种 LayU 导入，再核对版本号已递增、待发脚本没有个人预设。
 
-With Python 3.10+, Playwright and Google Chrome installed, run `python -B test_smoke.py`. The test simulates the game, userscript storage and LayU in an isolated browser. It checks language and theme changes, tab collection, draft comparison, transfers and stale data handling. It does not sign in to the game.
+准备 Python 3.10+、Playwright 和 Chrome，运行 `python -B test_smoke.py`。测试用虚构角色模拟游戏标签页、脚本存储和 LayU，覆盖语言、主题、配装、跨页导入与过期数据处理，不登录游戏。
 
-This is an independent community project.
+本项目由玩家独立维护。

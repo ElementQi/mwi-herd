@@ -66,7 +66,9 @@ def download(page,cmd):
     return json.loads(text)
 
 def appearance(a,b,preview):
-    assert a.input_value('#language')=='en'
+    assert a.evaluate("navigator.language")=='en-US'
+    assert a.input_value('#language')=='zh'
+    assert '全职业进度' in a.inner_text('#body')
     assert a.input_value('#theme')=='auto'
     for mode in ['dark','light']:
         a.emulate_media(color_scheme=mode)
@@ -77,6 +79,9 @@ def appearance(a,b,preview):
     assert a.locator('#mwi-allround').get_attribute('data-palette')=='dark'
     a.click('[data-do=mimic]')
     a.fill('#level','210')
+    a.select_option('#language','en')
+    assert 'Mimic' in a.inner_text('#body') and a.input_value('#level')=='210'
+    b.wait_for_selector('#mwi-allround[lang=en][data-palette=dark]')
     a.select_option('#language','zh')
     assert '宝箱怪' in a.inner_text('#body') and a.input_value('#level')=='210'
     b.wait_for_selector('#mwi-allround[lang=zh-CN][data-palette=dark]')
@@ -158,7 +163,7 @@ def browser_test(pw, states, files, extra=None,script=JS,preview=False):
         document.querySelector('[data-sim-party-replace-submit]').onclick=()=>{window.got=JSON.parse(dialog.querySelector('textarea').value);dialog.close()};
     }""",[key,packet])
     sim.evaluate(JS.replace("mode:'closed'", "mode:'open'"))
-    sim.select_option('#language','zh')
+    assert sim.input_value('#language')=='zh'
     assert '替换当前草稿' in sim.inner_text('#body')
     sim.select_option('#language','en')
     assert 'Replace draft' in sim.inner_text('#body')

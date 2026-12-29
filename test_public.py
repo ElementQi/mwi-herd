@@ -16,11 +16,19 @@ class Distribution(unittest.TestCase):
         self.assertIn('const bundled={};', JS, 'Only distribute the empty public library')
         self.assertNotIn('（自用版）', JS)
         self.assertNotIn(' (Personal)', JS)
-        for doc in ['README.md', 'README.zh-CN.md']:
+        for doc in ['README.md', 'README.en.md', 'README.zh-CN.md', 'AGENTS.md']:
             content = (ROOT / doc).read_text('utf-8')
             for target in re.findall(r'\]\(([^)]+)\)', content):
                 if not target.startswith('https://'):
-                    self.assertTrue((ROOT / target).is_file(), target)
+                    self.assertTrue((ROOT / target.split('#')[0]).is_file(), target)
+
+    def test_chinese_home_and_language_links(self):
+        home = (ROOT / 'README.md').read_text('utf-8')
+        english = (ROOT / 'README.en.md').read_text('utf-8')
+        self.assertTrue(home.startswith('# 水桶牛'))
+        self.assertIn('[English](README.en.md)', home)
+        self.assertIn('[简体中文](README.md)', english)
+        self.assertIn('默认使用简体中文', home)
 
     def test_metadata(self):
         meta = defaultdict(list)
@@ -76,7 +84,19 @@ class Behavior(unittest.TestCase):
         p = boot(self.ctx,state)
         p.click('#open')
         p.wait_for_selector('[data-do="page:team"]')
+        p.select_option('#language','en')
         return p
+
+    def test_chinese_default_and_saved_english(self):
+        p = boot(self.ctx,sample(101))
+        expect(p.locator('#open')).to_have_text('水桶牛 · 分析')
+        p.click('#open')
+        expect(p.locator('#body')).to_contain_text('全职业进度')
+        p.select_option('#language','en')
+        expect(p.locator('#body')).to_contain_text('All skills')
+        other = boot(self.ctx,sample(102))
+        expect(other.locator('#open')).to_have_text('MWI Herd · Scan')
+        self.assertEqual(other.input_value('#language'),'en')
 
     def test_single_character_costs_and_duplicate_tab(self):
         other = boot(self.ctx,sample(101))
@@ -94,7 +114,8 @@ class Behavior(unittest.TestCase):
         p=boot(self.ctx,sample(101))
         p.evaluate("fixture.characterSkillMap.delete('/skills/magic')")
         p.click('#open')
-        expect(p.locator('#note')).to_contain_text('17 skills')
+        expect(p.locator('#note')).to_contain_text('17 项技能')
+        p.select_option('#language','en')
         expect(p.locator('[data-do=inventory]')).to_have_count(0)
         p.evaluate("fixture.characterSkillMap.set('/skills/magic',{level:120})")
         p.evaluate('fixture.character.id=102')
