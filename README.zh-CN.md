@@ -36,6 +36,10 @@
 
 ## 离线验证
 
+运行 `node --check mwi-allround.user.js` 和 `python -B -m unittest -v test_public` 检查通用版。[GitHub Actions](https://github.com/ElementQi/mwi-herd/actions/workflows/ci.yml) 在提交到 main 和针对 main 的 PR 上运行这两项与浏览器测试。工作流只有仓库读取权限，不负责发版。
+
+日常改动使用短期分支，检查差异并等两个系统的测试通过后再 squash 合并。上架前用 Tampermonkey 实装检查国服单标签页和多角色读取、逐号库存与两种 LayU 导入，再核对版本号已递增、待发脚本没有个人预设。
+
 准备 Python 3.10+、Playwright 和 Chrome，运行 `python -B test_smoke.py`。测试用虚构角色模拟游戏标签页、脚本存储和 LayU，覆盖语言、主题、配装、跨页导入与过期数据处理，不登录游戏。
 
 本项目由玩家独立维护。

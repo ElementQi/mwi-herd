@@ -1,11 +1,13 @@
 """Offline UI fixture with a simulated userscript manager. No real accounts."""
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent
+BROWSER = os.getenv('MWI_BROWSER', 'chrome')
 JS = (ROOT/'mwi-allround.user.js').read_text('utf-8')
 GAME = 'https://www.milkywayidlecn.com/game?characterId='
 LAYU = 'https://layu.shapez.ltd/'
@@ -105,15 +107,15 @@ def appearance(a,b,preview):
 
 
 def browser_test(pw, states, files, extra=None,script=JS,preview=False):
-    browser=pw.chromium.launch(channel='chrome',headless=True)
+    browser=pw.chromium.launch(channel=BROWSER,headless=True)
     ctx=browser.new_context(viewport={'width':1150,'height':900},service_workers='block',locale='zh-CN' if extra else 'en-US')
-    ctx.set_default_timeout(5500)
+    ctx.set_default_timeout(10000)
     errors=[]
     def route(r):
         if r.request.resource_type=='document' and r.request.url.startswith((GAME,LAYU)):
             r.fulfill(content_type='text/html',body='<div id="root"><main class="GamePage_main"></main></div>')
         else:
-            if r.request.resource_type!='image':errors.append(r.request.resource_type)
+            errors.append(r.request.resource_type)
             r.abort()
     ctx.route('**/*',route)
     ctx.on('page',lambda page:page.on('pageerror',lambda e:errors.append(str(e))))

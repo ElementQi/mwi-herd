@@ -36,6 +36,10 @@ Sending a draft to LayU shares the selected names and combat configuration. A si
 
 ## Offline checks
 
+Run `node --check mwi-allround.user.js` and `python -B -m unittest -v test_public` for the public build checks. [GitHub Actions](https://github.com/ElementQi/mwi-herd/actions/workflows/ci.yml) runs both checks and the browser suite on pull requests to main and on main pushes. The workflow has read-only repository permissions and does not publish scripts.
+
+Use a short-lived branch for each change. Check the diff, wait for both OS jobs and squash merge. Before a public release, test the actual installed script in Tampermonkey with one and several CN game tabs, compare inventories by character, and verify both LayU handoffs manually. Confirm the version increased and distribution contains no personal presets.
+
 With Python 3.10+, Playwright and Google Chrome installed, run `python -B test_smoke.py`. The test simulates the game, userscript storage and LayU in an isolated browser. It checks language and theme changes, tab collection, draft comparison, transfers and stale data handling. It does not sign in to the game.
 
 This is an independent community project.
