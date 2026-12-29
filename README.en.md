@@ -18,6 +18,14 @@ MWI Herd is a bilingual Tampermonkey companion for Milky Way Idle Ironcow player
 2. Refresh each open game tab in the same browser profile. Each game URL must include its own `characterId`. Click **水桶牛 · 分析** (**MWI Herd · Scan** in English) in any tab. Check the character names and scan time. Wake sleeping tabs and rescan if a character is missing.
 3. New installations open in Simplified Chinese, regardless of your browser language. Choose **EN** in the header once to keep using English. Choose **System**, **Light** or **Dark**. Preferences persist across sessions and sync between open tabs. The theme affects the assistant only.
 
+## If the scan cannot find a character
+
+Reload each open game tab once after updating. Check the full version in the panel. The assistant waits briefly for the game to load. If the browser isolates the userscript, a one-time page reader returns the current character’s game fields. You do not need to open Inventory or paste code into the console.
+
+- `MOUNT` or `LOADING` means the game is starting or disconnected. Rescan when ready.
+- `BLOCKED` means the page reader could not run. Check Tampermonkey site access for the CN client. Keep browser security settings enabled.
+- `CONTEXT` or `STATE` means no matching component or character state was found. Report the code, script version and browser version without sending character IDs or snapshots.
+
 ## Plan a run
 
 - **Overview** shows all 17 skill levels, your lowest skills, Labyrinth entries, torch batches, and material gaps for a belt and two spare cores. Levels 110, 115 and 126 are planning milestones. Check your actual loadout and room results before investing.

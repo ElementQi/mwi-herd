@@ -5,7 +5,7 @@ import unittest
 from collections import defaultdict
 
 from playwright.sync_api import expect, sync_playwright
-from test_smoke import BROWSER, GAME, GM, JS, LAYU, ROOT, boot, download, sample
+from test_smoke import BROWSER, FIXTURE, GAME, GM, JS, LAYU, ROOT, boot, download, sample
 
 
 class Distribution(unittest.TestCase):
@@ -41,6 +41,7 @@ class Distribution(unittest.TestCase):
             self.assertEqual(len(meta[key]), 1, key)
             self.assertTrue(meta[key][0], key)
         self.assertRegex(meta['version'][0], r'^\d+\.\d+\.\d+$')
+        self.assertIn('MWI Herd · '+meta['version'][0]+'</small>', JS)
         self.assertRegex(meta['description'][0], r'[\u4e00-\u9fff]')
         self.assertNotRegex(meta['description:en'][0], r'[\u4e00-\u9fff]')
         self.assertEqual(meta['noframes'], [''])
@@ -97,6 +98,61 @@ class Behavior(unittest.TestCase):
         other = boot(self.ctx,sample(102))
         expect(other.locator('#open')).to_have_text('MWI Herd · Scan')
         self.assertEqual(other.input_value('#language'),'en')
+
+    def test_isolated_chrome_world_and_rescan(self):
+        # The game owns the DOM's JS properties. The userscript has its own wrappers.
+        p=self.ctx.new_page()
+        p.goto(GAME+'101')
+        p.evaluate(FIXTURE,sample(101))
+        p.evaluate("document.addEventListener('herd-read',()=>window.sawReply=true,true)")
+        cdp=self.ctx.new_cdp_session(p)
+        frame=cdp.send('Page.getFrameTree')['frameTree']['frame']['id']
+        isolated=cdp.send('Page.createIsolatedWorld',{'frameId':frame,'worldName':'herd-test'})['executionContextId']
+        def run(code):
+            response=cdp.send('Runtime.evaluate',{'contextId':isolated,'expression':code,'returnByValue':True})
+            self.assertNotIn('exceptionDetails',response)
+            return response['result'].get('value')
+        self.assertTrue(run('!document.querySelector(".GamePage_main").__reactFiber$test'))
+        run(GM+JS.replace("mode:'closed'","mode:'open'"))
+        p.click('#open')
+        expect(p.locator('#scan')).to_be_enabled()
+        self.assertEqual(p.locator('[data-do^="who:"]').count(),1,p.inner_text('#note'))
+        expect(p.locator('#body')).to_contain_text('214 / 360')
+        p.evaluate("Array.from(fixture.characterItemMap.values()).find(x=>x.itemHrid==='/items/basic_torch').count=307")
+        p.click('#scan')
+        expect(p.locator('#body')).to_contain_text('307 / 360')
+        self.assertFalse(p.evaluate('Boolean(window.sawReply)'))
+        p.evaluate('fixture.character.id=102')
+        p.click('#scan')
+        expect(p.locator('#note')).to_contain_text('不一致')
+        expect(p.locator('[data-do=inventory]')).to_have_count(0)
+        self.assertEqual(p.locator('script').count(),0)
+
+    def test_later_mount_and_current_root(self):
+        p=boot(self.ctx,sample(101))
+        p.evaluate("""() => {
+          const main=document.querySelector('.GamePage_main');
+          delete main.__reactFiber$test;
+          const root=document.querySelector('#root');
+          root.__reactContainer$old={};
+          root.__reactContainer$active={current:{child:{stateNode:{state:fixture}}}};
+        }""")
+        p.click('#open')
+        expect(p.locator('#scan')).to_be_enabled()
+        self.assertEqual(p.locator('[data-do^="who:"]').count(),1,p.inner_text('#note'))
+
+    def test_loading_then_populated_game_page(self):
+        p=boot(self.ctx,sample(101))
+        p.evaluate("""() => {
+            const wrap=document.querySelector('.GamePage_main');
+            delete wrap.__reactFiber$test;
+            const node=document.createElement('div');
+            node.className='GamePage_gamePage__example';
+            wrap.appendChild(node);
+            setTimeout(()=>{node.__reactInternalInstance$loaded={return:{stateNode:{state:fixture}}}},400);
+        }""")
+        p.click('#open')
+        expect(p.locator('[data-do^="who:"]')).to_have_count(1,timeout=7000)
 
     def test_single_character_costs_and_duplicate_tab(self):
         other = boot(self.ctx,sample(101))
