@@ -12,6 +12,12 @@ from read_snapshot import read_group, select
 
 
 class Distribution(unittest.TestCase):
+    def test_license_travels_with_the_userscript(self):
+        notice = (ROOT / 'LICENSE').read_text('utf-8').strip()
+        self.assertTrue(notice.startswith('MIT License\n'))
+        self.assertIn(notice, JS)
+        self.assertRegex(JS, r'(?m)^// @license\s+MIT$')
+
     def test_public_build(self):
         self.assertTrue(JS.startswith('// ==UserScript=='))
         self.assertEqual(JS.count('// ==/UserScript=='), 1)
