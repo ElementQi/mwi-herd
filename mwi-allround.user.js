@@ -3,7 +3,7 @@
 // @name:zh-CN   水桶牛 · 一键分析与配装草稿
 // @name:en      MWI Herd · Inventory and Loadout Planner
 // @namespace    mwi-allround.local
-// @version      0.2.3
+// @version      0.2.4
 // @description  汇总已打开的国服角色，对照实仓和预设，导入 LayU。不会提交游戏操作。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
 // @description:en Compare inventories and loadouts across open CN game tabs. Send selected drafts to LayU without submitting game actions.
@@ -92,6 +92,69 @@ function talismans(list){
    modifiers:(t.modifiers||[]).map(m=>({hrid:val(m.hrid??m.modifierHrid,'talisman_modifiers'),grade:positive(m.grade,6)})).filter(m=>m.hrid&&m.grade)
  }));
 }
+// One row per owned talisman. A preset only references a row and never owns a copy.
+function readTalismans(state,owner){
+ const source=state.characterTalismanMap??state.characterTalismanDict??state.characterTalismans;
+ const available=source!=null&&typeof source==='object';
+ const all=[], byId=new Map(), occupied=new Set();
+ let partial=false;
+ function modifiers(raw){
+   if(!Array.isArray(raw)){partial=true;return []}
+   return raw.map(m=>{
+     const hrid=val(m?.hrid??m?.modifierHrid,'talisman_modifiers');
+     const grade=positive(m?.grade,6);
+     if(!hrid||!grade)partial=true;
+     return {hrid,grade};
+   });
+ }
+ for(const [key,x] of available?pairs(source):[]){
+   if(!x||typeof x!=='object'){partial=true;continue}
+   const foreign=x.characterId??x.characterID;
+   if(foreign!=null&&String(foreign)!==owner)
+     fail(t('发现其他角色的符石，已停止读取。','A talisman belongs to another character. Scan stopped.'));
+   const id=positive(x.id??x.talismanId??(Array.isArray(source)?null:key),Number.MAX_SAFE_INTEGER);
+   const slot=Number(x.slotIndex??0);
+   const slotIndex=Number.isInteger(slot)&&slot>=0&&slot<=6?slot:null;
+   const talismanTypeHrid=val(x.talismanTypeHrid,'talisman_types');
+   const stone={id,talismanTypeHrid,slotIndex,modifiers:modifiers(x.modifiers),
+     lockedModifierHrid:val(x.lockedModifierHrid,'talisman_modifiers')||null,
+     pendingModifiers:x.pendingModifiers==null?[]:modifiers(x.pendingModifiers),
+     groupNumber:num(x.groupNumber),iconHrid:val(x.iconHrid,'talisman_icons')||null};
+   if(!id||!talismanTypeHrid||slotIndex===null||!stone.modifiers.length)partial=true;
+   if(id&&byId.has(id)){
+     if(JSON.stringify(stone)!==JSON.stringify(byId.get(id)))partial=true;
+     continue;
+   }
+   if(slotIndex&&occupied.has(slotIndex))partial=true;
+   if(slotIndex)occupied.add(slotIndex);
+   all.push(stone);
+   if(id)byId.set(id,stone);
+ }
+ function preset(raw){
+   const ids={}, resolved=[];
+   for(const [key,v] of pairs(raw.talismanIdMap)){
+     if(v==null||v===0||v==='0'||v==='')continue;
+     const slot=positive(key,6),id=positive(v.id??v,Number.MAX_SAFE_INTEGER);
+     if(!slot||!id){partial=true;continue}
+     ids[slot]=id;
+     const stone=byId.get(id);
+     if(stone)resolved.push({...stone,slotIndex:slot});
+     else partial=true;
+   }
+   if(!Object.keys(ids).length&&Array.isArray(raw.slottedTalismans)){
+     for(const x of raw.slottedTalismans){
+       if(!x)continue;
+       const slot=positive(x.slotIndex,6),id=positive(x.id??x.talismanId,Number.MAX_SAFE_INTEGER);
+       if(!slot){partial=true;continue}
+       if(id)ids[slot]=id;
+       if(!id||!byId.has(id))partial=true;
+       resolved.push({...(byId.get(id)??x),slotIndex:slot});
+     }
+   }
+   return {ids,resolved};
+ }
+ return {all:available?all:null,preset,status:()=>!available?'unavailable':partial?'partial':'complete'};
+}
 function gear(map,owner){
  const out={};
  for(const [location,v] of pairs(map)){
@@ -134,7 +197,9 @@ function findGame(expected){
    if(String(id)!==expected){mismatch=true;return}
    const name=who?.name||who?.characterName||s.characterName;
    if(s.isLoading||s.isFullDisconnected||!name||!(s.characterSkillMap||s.characterSkills)){pending=true;return}
-   return {s,name};
+   const mode=String(who?.gameMode??who?.gameModeHrid??s.gameMode??s.characterInfo?.gameMode??'')
+     .toLowerCase().replace(/^\/game_modes\//,'');
+   return {s,name,gameMode:['standard','ironcow','legacy_ironcow'].includes(mode)?mode:null};
  }
  function mount(element){
    const node=element?.wrappedJSObject||element;
@@ -178,7 +243,7 @@ function snapshot(){
    fail(t('请打开带有唯一 characterId 的国服角色页。','Open a CN game tab with one characterId.'));
  const found=findGame(id);
  if(found.pending)return found;
- const {s,name}=found;
+ const {s,name,gameMode}=found;
  const items=[], equipment={};
  for(const [,x] of pairs(s.characterItemMap??s.characterItems)){
    if(!x||Number(x.count)===0)continue;
@@ -190,10 +255,14 @@ function snapshot(){
  }
  const bag=items.filter(x=>x.itemLocationHrid==='/item_locations/inventory');
  if(!bag.length||(!bag.some(x=>x.itemHrid==='/items/coin')&&bag.length<50))fail(t('背包仍在加载，请稍后重试。','Inventory is still loading. Try again shortly.'));
- const skills={}, abilityLevels=filterLevels(s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities,'abilities','abilityHrid');
+ const skills={}, skillXp={}, abilityLevels=filterLevels(s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities,'abilities','abilityHrid');
  for(const [k,x] of pairs(s.characterSkillMap??s.characterSkills)){
    const sk=val(x.skillHrid||x.hrid||k,'skills').slice(8);
-   if(Object.hasOwn(life,sk)||Object.hasOwn(combat,sk))skills[sk]=num(x.level??x.currentLevel??x,300);
+   if(Object.hasOwn(life,sk)||Object.hasOwn(combat,sk)){
+     skills[sk]=num(x.level??x.currentLevel??x,300);
+     const xp=x.experience??x.xp;
+     if(xp!=null&&Number.isFinite(+xp)&&+xp>=0)skillXp[sk]=+xp;
+   }
  }
  if(Object.keys(skills).length!==17||Object.values(skills).includes(0))fail(t('17 项技能尚未读全，未生成不完整的配置。','Waiting for all 17 skills. Try scanning again.'));
  const stat=s.characterSetting||{},info=s.characterInfo||{};
@@ -204,24 +273,28 @@ function snapshot(){
  }
  for(const k of [...Object.keys(life),...Object.keys(foes)])roomIds[k]=num(stat['labyrinthLoadout'+keyOf(k)],Number.MAX_SAFE_INTEGER);
  for(const k of ['coffee','food','tea'])crate[k]=item(s.characterLabyrinth?.[k+'CrateItemHrid']||stat['labyrinth'+keyOf(k)+'CrateHrid']);
- const stones=pairs(s.characterTalismanMap).map(([,v])=>v);
+ const stones=readTalismans(s,id);
  const current=parseSetup({equipment,abilities:arr(5,i=>pairs(s.characterAbilityMap??s.characterAbilityDict??s.characterAbilities).find(([,a])=>a.slotNumber===i+1)?.[1]),
    food:get(s.actionTypeFoodSlotsDict,'/action_types/combat'),drinks:get(s.actionTypeDrinkSlotsDict,'/action_types/combat'),
-   abilityCombatTriggersMap:s.abilityCombatTriggersDict,consumableCombatTriggersMap:s.consumableCombatTriggersDict,slottedTalismans:stones},abilityLevels,id);
+   abilityCombatTriggersMap:s.abilityCombatTriggersDict,consumableCombatTriggersMap:s.consumableCombatTriggersDict,slottedTalismans:stones.all},abilityLevels,id);
  const presets={};
  for(const [,p] of pairs(s.characterLoadoutDict)){
    if(!positive(p?.id,Number.MAX_SAFE_INTEGER))continue;
-   const st=pairs(p.talismanIdMap).map(([slot,key])=>({...stones.find(x=>x.id==key),slotIndex:Number(slot)}));
-   presets[p.id]={...parseSetup({...p,slottedTalismans:p.slottedTalismans||st},abilityLevels,id),name:String(p.name||p.id),type:val(p.actionTypeHrid,'action_types')};
+   const st=stones.preset(p);
+   presets[p.id]={...parseSetup({...p,slottedTalismans:st.resolved},abilityLevels,id),
+     talismanIdMap:st.ids,name:String(p.name||p.id),type:val(p.actionTypeHrid,'action_types')};
  }
  const achievements=Object.fromEntries(pairs(s.characterAchievementMap).filter(([k,a])=>val(k,'achievements')&&a.isCompleted).map(([k])=>[k,true]));
  const houseRooms=filterLevels(s.characterHouseRoomDict,'house_rooms','houseRoomHrid');
  const guildBuffs=filterLevels(s.characterGuildBuffDict,'guild_buffs','guildBuffHrid');
  const warnings=[];
+ if(stones.status()==='unavailable')warnings.push(['未读取到符石表，数量未知','Talisman collection unavailable. Count unknown.']);
+ if(stones.status()==='partial')warnings.push(['部分符石或预设引用待核对','Some talismans or preset references need review.']);
  if(!Object.keys(presets).length)warnings.push(['没有读到保存配装','No saved loadouts found']);
  if(!Object.keys(abilityLevels).length)warnings.push(['没有读到技能等级','Ability levels unavailable']);
  if(!s.characterHouseRoomDict||!s.characterGuildBuffDict||!s.characterAchievementMap)warnings.push(['房间、神龛或成就数据不完整','Room, shrine or achievement data incomplete']);
- return {id,name:String(name),observedAt:new Date().toISOString(),skills,items,inventoryRows:bag.length,
+ return {id,name:String(name),observedAt:new Date().toISOString(),skills,skillXp,gameMode,items,inventoryRows:bag.length,
+    talismans:stones.all,talismanStatus:stones.status(),
     abilityLevels,lab,roomIds,crate,current,presets,houseRooms,guildBuffs,achievements,warnings};
 }
 
@@ -415,7 +488,7 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 <select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
-<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.3</small></div>
+<div class="row" style="width:100%"><button id="scan" class="primary"></button><button id="side"></button><small>MWI Herd · 0.2.4</small></div>
 </header>
 <div id="note" role="status"></div><div id="body"></div></section>`;
 document.body.append(host);
@@ -631,17 +704,69 @@ function teamData(){
    simulationTimeHours:positive($('#hours').value,720)||24,isTask:false,isGuildTrial:false,combatScrollsEnabled:false};
  return {format:'mwi-vue-group',version:2,players:members.map((p,i)=>player(p,pick(p),i)),simulationSettings};
 }
+const modifierLabels={
+ auto_attack_damage:'自动攻击伤害',ability_damage:'技能伤害',attack_speed:'攻击速度',cast_speed:'施法速度',
+ ability_haste:'技能急速',critical_rate:'暴击率',critical_damage:'暴击伤害',melee_accuracy:'近战精准度',
+ ranged_accuracy:'远程精准度',magic_accuracy:'魔法精准度',melee_damage:'近战伤害',ranged_damage:'远程伤害',
+ magic_damage:'魔法伤害',defensive_damage:'防御伤害',physical_amplify:'物理增幅',elemental_amplify:'元素增幅',
+ healing_amplify:'治疗增幅',armor_penetration:'护甲穿透',elemental_penetration:'元素穿透',thorns:'荆棘',
+ max_hitpoints:'最大HP',max_manapoints:'最大MP',melee_evasion:'近战闪避',ranged_evasion:'远程闪避',
+ magic_evasion:'魔法闪避',armor:'护甲',elemental_resistance:'元素抗性',damage_taken:'承受伤害',
+ tenacity:'韧性',threat:'威胁',hp_regen:'生命恢复',mp_regen:'法力恢复',
+ combat_drop_rate:'战斗掉落率',combat_rare_find:'战斗稀有发现',combat_experience:'战斗经验',stamina_experience:'耐力经验',
+ intelligence_experience:'智力经验',attack_experience:'攻击经验',defense_experience:'防御经验',melee_experience:'近战经验',
+ ranged_experience:'远程经验',magic_experience:'魔法经验',smite:'制裁',overkill:'过量伤害',
+ echo:'回响',shatter:'破甲',fortify:'坚守',consistency:'稳定',
+ abundance:'丰饶',prosperity:'招财',invigoration:'振奋',conservation:'节用',epiphany:'顿悟',
+ essence_find:'精华发现',rare_find:'稀有发现',experience:'经验',speed:'速度',efficiency:'效率',challenge_success:'挑战成功率'
+};
+function modifierName(hrid){
+ if(!hrid)return t('未知词条','Unknown modifier');
+ const key=hrid.split('/').pop();
+ if(lang==='en')return displayId(key);
+ if(modifierLabels[key])return modifierLabels[key];
+ const [skill,...suffix]=key.split('_');
+ const task=skill==='skilling'?'生活':life[skill];
+ const suffixLabel=modifierLabels[suffix.join('_')];
+ return task&&suffixLabel?task+suffixLabel:displayId(key);
+}
+function stoneView(p){
+ if(!p.talismans)return '';
+ const equipped=p.talismans.filter(x=>x.slotIndex>0).length;
+ const combatCount=p.talismans.filter(x=>x.talismanTypeHrid==='/talisman_types/combat').length;
+ const lifeCount=p.talismans.filter(x=>x.talismanTypeHrid==='/talisman_types/skilling').length;
+ const description=(lines,locked)=>lines.map(m=>esc(modifierName(m.hrid))+' G'+(m.grade??'?')+
+   (m.hrid&&locked===m.hrid?t('（锁定）',' (locked)'):'')).join(t('、',', '))||t('未读到词条','No modifiers read');
+ const rows=p.talismans.map(x=>{
+   const used=Object.values(p.presets).filter(r=>x.id&&Object.values(r.talismanIdMap).includes(x.id));
+   const kind=x.talismanTypeHrid==='/talisman_types/combat'?t('战斗','Combat'):
+     x.talismanTypeHrid==='/talisman_types/skilling'?t('生活','Skilling'):t('未知','Unknown');
+   const slot=x.slotIndex===0?t('未佩戴','Unequipped'):x.slotIndex?t('佩戴槽 ','Slot ')+x.slotIndex:t('位置未知','Unknown slot');
+   return `<p><b>#${x.id??'?'} · ${kind} · ${slot}</b><br>${description(x.modifiers,x.lockedModifierHrid)}
+    ${x.pendingModifiers.length?'<br><span class="warn">'+t('待确认 · ','Pending · ')+description(x.pendingModifiers)+'</span>':''}
+    ${used.length?'<br><small>'+t('预设 · ','Loadouts · ')+esc(used.map(r=>r.name).join(' / '))+'</small>':''}</p>`;
+ });
+ return `<article><strong>${t('符石','Talismans')} · ${p.talismans.length}</strong>　${t('战斗','Combat')} ${combatCount} · ${t('生活','Skilling')} ${lifeCount} · ${t('佩戴','Equipped')} ${equipped}
+ ${rows.length?'<details'+(rows.length<=5?' open':'')+'><summary>'+t('全部词条与预设','Modifiers and loadouts')+'</summary>'+rows.join('')+'</details>':''}</article>`;
+}
+function modeName(mode){
+ if(mode==='ironcow')return t('铁牛','Ironcow');
+ if(mode==='legacy_ironcow')return t('传统铁牛','Legacy Ironcow');
+ if(mode==='standard')return t('标准','Standard');
+ return t('模式未知','Unknown mode');
+}
 function overview(p){
  const bag=stock.bind(null,p), cap=p.lab.labyrinthTorchCap;
  const hasBelt=['talisman_belt','dragon_belt'].some(x=>owned(p,x)>=0);
- const cnt=Math.max(0,2-bag('basic_talisman_core'));
+ const rolled=p.talismans?.filter(x=>x.talismanTypeHrid==='/talisman_types/combat').length||0;
+ const cnt=Math.max(0,2-rolled-bag('basic_talisman_core'));
  const pouch=owned(p,'guzzling_pouch');
  const artisan=[3,4].includes(pouch);
  const a=hasBelt?0:artisan?445:500,b=cnt*(artisan?178:200);
  const need={ethereal_fabric:[t('空灵布料','Ethereal Fabric'),a],dragon_leather:[t('龙皮革','Dragon Leather'),a],eternal_cheese:[t('永恒奶酪','Eternal Cheese'),a+b],ancient_lumber:[t('远古木板','Ancient Lumber'),b]};
  const allSkills={...life,...combat};
  const weak=Object.keys(allSkills).sort((x,y)=>p.skills[x]-p.skills[y]);
- return `<article><strong>${t('全职业进度','All skills')}</strong>　${t('生活 115','Skilling 115')} · ${Object.keys(life).filter(k=>p.skills[k]>=115).length}/10　${t('战斗 110','Combat 110')} · ${Object.keys(combat).filter(k=>p.skills[k]>=110).length}/7
+ return stoneView(p)+`<article><strong>${t('全职业进度','All skills')}</strong>　${t('生活 115','Skilling 115')} · ${Object.keys(life).filter(k=>p.skills[k]>=115).length}/10　${t('战斗 110','Combat 110')} · ${Object.keys(combat).filter(k=>p.skills[k]>=110).length}/7
  <p>${t('最低三项','Lowest three')}　${weak.slice(0,3).map(k=>t(allSkills[k],displayId(k))+' '+p.skills[k]).join(t('、',', '))}</p>
  <p>${t('攻击 ','Attack ')}${p.skills.attack} · ${p.skills.attack<126?t('离 126 差 '+(126-p.skills.attack)+' 级，先核对主修攻击护符',(126-p.skills.attack)+' levels to 126. Check your Attack Charm.'):t('检查防御和副修护符','Review Defense and secondary skill charms.')}</p>
  <small>${t('阶段参考，不代表迷宫毕业。','Milestones only. Check individual rooms for Labyrinth readiness.')}</small>
@@ -652,9 +777,9 @@ function overview(p){
  <small>${t('只看背包，不计已带进迷宫的物资。同房最多 20 试不重复扣火。','Bag only. Excludes supplies already in the Labyrinth. Up to 20 attempts per room share one torch cost.')}</small>
  <p>${button('mimic',t('对比宝箱怪与生活预设','Compare Mimic and skilling loadouts'),true)}</p></article>
  <article><strong>${hasBelt?t('腰带已有','Belt owned'):t('腰带待做','Craft a belt')}${t(' · 仓内核心 ',' · Basic cores in bag ')}${bag('basic_talisman_core')}</strong>
- <p>${t('按仓内留两核计算','Target of two spare cores')} · ${artisan?t('暴饮之囊 +','Guzzling Pouch +')+pouch+t(' 配工匠茶',' with Artisan Tea'):t('未确认暴饮 +3/+4，按原价预留','Full cost without a verified +3/+4 pouch')}</p>
+ <p>${t('目标两颗战斗符石，还需制作核心 ','Two combat talismans · cores to craft ')}${cnt} · ${artisan?t('暴饮之囊 +','Guzzling Pouch +')+pouch+t(' 配工匠茶',' with Artisan Tea'):t('未确认暴饮 +3/+4，按原价预留','Full cost without a verified +3/+4 pouch')}</p>
  <table>${Object.entries(need).map(([k,[title,required]])=>`<tr><td>${title}</td><td>${t('现有 ','In stock ')}${bag(k)}</td><td>${t('缺 ','Need ')}${Math.max(0,required-bag(k))}</td></tr>`).join('')}</table>
- <small>${t('已消耗的核心不计库存。已有成品符石时无需照表继续补核。','Spent cores are excluded. Skip this target if your talismans are ready.')}</small>
+ <small>${p.talismanStatus==='complete'?t('已扣除现有战斗符石和仓内基础核心。','Owned combat talismans and spare cores are deducted.'):t('符石未读全，缺口仅作上限参考。','Incomplete talisman data. Gaps are upper bounds.')}</small>
  <p>${t('海盗精炼箱 ','Pirate refinement chests ')}${bag('pirate_refinement_chest')}${t(' · 精炼片 ',' · Shards ')}${bag('pirate_refinement_shard')}</p></article>`;
 }
 function presetOptions(p,withNew){
@@ -723,15 +848,15 @@ function render(){
  const options=Object.keys(library).map((k,i)=>[i,routeTitle(k)]);
  const body=page==='overview'?overview(p):page==='draft'?draftView(p):teamView();
  $('#body').innerHTML=`<div class="row">${profiles.map(q=>`<button data-do="who:${q.id}" class="${p===q?'on':''}">${esc(q.name)}</button>`).join('')}</div>
- <small>${t('本轮 ','Scanned ')}${profiles.length}${t(' 个角色 · ',' characters · ')}${esc(new Date(p.observedAt).toLocaleTimeString(lang))} · ${p.inventoryRows}${t(' 条仓库',' inventory rows')}</small>
+ <small>${modeName(p.gameMode)} · ${t('本轮 ','Scanned ')}${profiles.length}${t(' 个角色 · ',' characters · ')}${esc(new Date(p.observedAt).toLocaleTimeString(lang))} · ${p.inventoryRows}${t(' 条仓库',' inventory rows')}</small>
  <div class="warn">${esc([...notice,...p.warnings].map(v=>Array.isArray(v)?t(...v):v).join(' · '))}</div>
  <nav>${tabs.map(([k,t])=>`<button data-do="page:${k}" class="${page===k?'on':''}">${t}</button>`).join('')}</nav>
- <div class="row">${button('add',t('＋ 导入路线','+ Import routes'))}<input multiple hidden id="files" type="file" accept=".json">
+ <div class="row">${button('add',t('＋ 导入路线','+ Import routes'))}${button('exportAll',t('导出全量库存','Export all inventories'))}<input multiple hidden id="files" type="file" accept=".json">
  ${options.length?select('library',[['',t('选择本地路线…','Choose a saved route…')],...options],''):''}
  ${loaded?button('unload',t('退出路线','Exit route')):''}</div>
  ${loaded?t('<small>已应用 · ','<small>Applied · ')+esc(routeTitle(Object.keys(library).find(k=>library[k]===loaded)||t('本地路线','Local route')))+'</small>':''}
  ${body}
- <details><summary>${t('数据与导出','Data and JSON exports')}</summary><p>${t('分析只读当前浏览器已响应的游戏页。导出前请核对角色数。原始快照留在本机，勿公开。','Only responding tabs in this browser are included. Check the character count before exporting. Keep snapshots private.')}</p><div class="row">${button('inventory',t('合并库存 JSON','Inventories'))}${button('report',t('分析快照 JSON','Analysis'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details>`;
+ <details><summary>${t('数据与导出','Data and JSON exports')}</summary><p>${t('导出会重新读取各号。含全部符石、技能、预设和库存，仅供本机分析，请勿公开。','Export rescans tabs and includes all talismans, skills, loadouts and inventory. Keep files private.')}</p><div class="row">${button('inventory',t('合并库存 JSON（含全部符石）','Inventory + all talismans'),true)}${button('report',t('分析快照 JSON','Analysis'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details>`;
  $('#files').onchange=async e=>{
    try{
      const files=[...e.target.files];if(!files.length)return;
@@ -776,6 +901,22 @@ function unload(){
  const id=new URL(location.href).searchParams.get('characterId');
  if(profiles.some(p=>p.id===id))focus=id;
 }
+async function exportSnapshot(kind){
+ if($('#scan').disabled)return;
+ const prior=profiles;
+ await scan();
+ if(prior.length!==profiles.length||prior.some(old=>!profiles.some(p=>p.id===old.id&&p.name===old.name))){
+   fail(t('响应的角色变了，请核对新列表后重新导出。','Responding characters changed. Review the list and export again.'));
+ }
+ const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
+ if(kind==='inventory'){
+   // Keep v1 item rows and counts intact. Talismans have their own collection.
+   const entries=profiles.map(({id,...snapshot})=>({...snapshot,schema:'mwi-inventory-v1'}));
+   download({schema:'mwi-inventory-group-v1',profiles:entries},'MWI-inventory-'+entries.length+'-'+stamp);
+ }else download({schema:'mwi-allround-v1',profiles},'MWI-analysis-'+stamp);
+ const counts=profiles.map(p=>p.name+' '+(p.talismans?.length??'?')+(p.talismanStatus==='complete'?'':' ⚠'));
+ note(t('已请求下载。各号符石 · ','Download requested. Talismans · ')+counts.join(' / '));
+}
 bind($('#body'),async act=>{
  const [cmd,v]=act.split(':'),p=current();
  if(cmd==='who'){focus=v;sourceId='';render();return}
@@ -788,8 +929,7 @@ bind($('#body'),async act=>{
    if(win.confirm(t('清除自行导入的路线？内置路线会保留。','Clear imported routes? Built-in routes will remain.'))){remove('library');library={...bundled};unload();render()}return;
  }
  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
- if(cmd==='inventory')return download({schema:'mwi-inventory-group-v1',profiles:profiles.map(({name,items,inventoryRows,observedAt})=>({name,items,inventoryRows,observedAt,schema:'mwi-inventory-v1'}))},'MWI-inventory-'+profiles.length+'-'+stamp);
- if(cmd==='report')return download({schema:'mwi-allround-v1',profiles},'MWI-analysis-'+stamp);
+ if(cmd==='inventory'||cmd==='report'||cmd==='exportAll')return exportSnapshot(cmd==='report'?'report':'inventory');
  const live=ownCheck();
  if(cmd==='recheck'){
    if(p.id!==live.id)fail(t('请在该角色自己的页面核对，或用一键重读刷新全队。','Use this character’s tab or rescan the whole party.'));
