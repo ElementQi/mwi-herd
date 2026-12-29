@@ -3,7 +3,7 @@
 // @name:zh-CN   水桶牛 · 角色快照导出
 // @name:en      MWI Herd · Character Snapshot Exporter
 // @namespace    mwi-allround.local
-// @version      0.3.1
+// @version      0.4.0
 // @license      MIT
 // @description  一键导出国服多角色 JSON，按角色记录库存、技能、符石、配装与迷宫设置，供 Agent 和本地工具读取。
 // @homepageURL  https://github.com/ElementQi/mwi-herd
@@ -47,7 +47,7 @@ SOFTWARE.
 'use strict';
 const SIM='https://layu.shapez.ltd', GAME='https://www.milkywayidlecn.com';
 const game=location.origin===GAME, win=typeof unsafeWindow==='undefined'?window:unsafeWindow;
-const version='0.3.1';
+const version='0.4.0';
 if(game?!/^\/game\/?$/.test(location.pathname):location.origin!==SIM||!new URL(location.href).searchParams.has('cowDraft'))return;
 if(document.getElementById('mwi-allround'))return;
 const prefix='water-v1:';
@@ -56,7 +56,7 @@ const prefs=GM_getValue(prefKey,{})||{};
 let lang=prefs.lang==='en'?'en':'zh';
 let theme=['auto','dark','light'].includes(prefs.theme)?prefs.theme:'auto';
 const t=(zh,en)=>lang==='en'?en:zh;
-const labels={griffin_bulwark:'狮鹫重盾',pathbreaker_boots_refined:'开路者靴 ★',ring_of_critical_strike:'暴击戒指',earrings_of_critical_strike:'暴击耳环',necklace_of_speed:'速度项链',necklace_of_efficiency:'效率项链',necklace_of_wisdom:'经验项链',invincible:'无敌',provoke:'挑衅',berserk:'狂暴',spike_shell:'尖刺防护',retribution:'惩戒',precision:'精确',toughness:'坚韧',basic_torch:'普通火把',labyrinth_token:'迷宫代币',pirate_refinement_chest:'海盗精炼箱',basic_talisman_core:'基础核心',talisman_belt:'符石腰带',dragon_belt:'巨龙腰带'};
+const labels={basic_torch:'普通火把',labyrinth_token:'迷宫代币'};
 Object.assign(labels,{
  all_allies:'所有队友',all_enemies:'所有敌人',self:'自身',targeted_enemy:'目标敌人',
  number_of_active_units:'存活数',lowest_hp_percentage:'最低 HP%',current_hp:'当前 HP',current_mp:'当前 MP',
@@ -76,13 +76,6 @@ const label=x=>{
  const k=x?.split('/').pop();
  return k?t(labels[k]||k,displayId(k)):t('空','Empty');
 };
-function routeTitle(k){
- if(lang!=='en'||!Object.hasOwn(bundled,k)||library[k]!==bundled[k])return k;
- const words={'重盾刷片':'Shield farming','连枷刷片':'Flail farming','石钟补攻':'Spear training','巫师塔练级':'Tower training',
-  '魔像':'Golem Cave ','巫师塔':'Sorcerer’s Tower ','地狱':'Infernal Abyss ','石钟补攻-':'Spear swap · ',
-  '三攻':'Attack training ','补攻':'Attack catch-up '};
- return k.replace(/重盾刷片|连枷刷片|巫师塔练级|石钟补攻-?|魔像|巫师塔|地狱|三攻|补攻/g,w=>words[w]);
-}
 // The fallback runs only this self-contained, read-only adapter. No GM APIs,
 // stored routes or other tabs' data are passed to the page.
 function makeReader(win,t){
@@ -268,6 +261,7 @@ function extraFields(s,stat,abilities){
  const actionQueue=Array.isArray(s.characterActions)?s.characterActions.map(a=>({
    actionHrid:/^\/actions\/[a-z0-9_]+\/[a-z0-9_]+$/.test(a?.actionHrid)?a.actionHrid:null,
    currentCount:count(a?.currentCount),maxCount:a?.hasMaxCount?count(a.maxCount):null,
+   difficultyTier:count(a?.difficultyTier),
    hasMaxCount:typeof a?.hasMaxCount==='boolean'?a.hasMaxCount:null
  })):null;
  function buffs(source,kind){
@@ -429,7 +423,6 @@ async function readySnapshot(maxWait){
    }
  }
 }
-const clone=x=>JSON.parse(JSON.stringify(x));
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const sign=x=>JSON.stringify(x);
 const stock=(p,k)=>p.items.filter(x=>x.itemHrid==='/items/'+k&&x.itemLocationHrid==='/item_locations/inventory'&&x.enhancementLevel===0).reduce((a,x)=>a+x.count,0);
@@ -437,34 +430,6 @@ function owned(p,key){
  const all=p.items.filter(x=>x.itemHrid==='/items/'+key&&
   (x.itemLocationHrid==='/item_locations/inventory'||Object.hasOwn(slots,asSlot(x.itemLocationHrid.split('/').pop()))));
  return all.length?Math.max(...all.map(x=>x.enhancementLevel)):-1;
-}
-const mimicGear={weapon:'griffin_bulwark',feet:'pathbreaker_boots_refined',ring:'ring_of_critical_strike',earrings:'earrings_of_critical_strike'};
-const mimicSkills=['invincible','provoke','berserk','spike_shell','retribution'];
-const necklaces={tailoring:'efficiency',woodcutting:'efficiency',cheesesmithing:'speed',crafting:'speed',brewing:'speed',cooking:'speed'};
-let splitRooms=false;
-function sharedLife(p,k){
- return p.roomIds[k]&&Object.keys(life).some(q=>q!==k&&p.roomIds[q]===p.roomIds[k]);
-}
-function draft(p,k){
- const id=p.roomIds[k], base=p.presets[id];
- if(!base)fail(t('未找到这间房绑定的预设。请先在游戏里绑定，重新分析。','Assign a loadout to this room in the game, then scan again.'));
- const result=clone(base);
- if(k==='mimic'){
-   for(const [slot,key] of Object.entries(mimicGear))
-     result.equipment[slot]={itemHrid:'/items/'+key,enhancementLevel:Math.max(0,owned(p,key))};
-   const old=result.abilities.map(ability);
-   old.forEach(a=>delete result.triggerMap[a]);
-   result.abilities=mimicSkills.map(key=>{
-     const a='/abilities/'+key;
-     result.triggerMap[a]=key==='provoke'?[]:[{dependencyHrid:'/combat_trigger_dependencies/self',
-       conditionHrid:'/combat_trigger_conditions/'+key,comparatorHrid:'/combat_trigger_comparators/is_inactive',value:0}];
-     return {abilityHrid:a,level:p.abilityLevels[a]||1};
-   });
- }else{
-   const neck='necklace_of_'+(!splitRooms&&sharedLife(p,k)?'speed':necklaces[k]);
-   result.equipment.neck={itemHrid:'/items/'+neck,enhancementLevel:Math.max(0,owned(p,neck))};
- }
- return result;
 }
 function issues(p,d){
  const missing=[];
@@ -474,7 +439,7 @@ function issues(p,d){
  }
  for(const a of d.abilities)if(a&&!p.abilityLevels[a.abilityHrid])missing.push(label(a.abilityHrid)+t(' 未学',' not learned'));
  for(const k of [...d.food,...d.drinks])if(k&&!stock(p,k.slice(7)))missing.push(label(k)+t(' 仓内为零',' out of stock'));
- if(d.drinks.some(x=>/\/(super|ultra)_.*coffee$/.test(x)))missing.push(t('含超级或究极咖啡，请核对用途','Check whether you want to spend Super or Ultra Coffee.'));
+
  return missing;
 }
 function displayGear(g){return g?label(g.itemHrid)+' +'+g.enhancementLevel:t('空','Empty')}
@@ -505,7 +470,8 @@ function player(p,setup,i){
    abilityLevels:p.abilityLevels,equipment,abilities,food,drinks,triggerMap,slottedTalismans,
    houseRooms:p.houseRooms,guildBuffs:p.guildBuffs,achievements:p.achievements,combatScrolls:{}};
 }
-function roomData(p,setup,level){
+function roomData(p,setup,key,level){
+ if(!Object.hasOwn(foes,key)||!p.presets[p.roomIds[key]])fail(t('请选择已绑定配装的战斗房。','Select an assigned combat room.'));
  if(!positive(level,400))fail(t('房间等级应为 1 到 400。','Choose a room level from 1 to 400.'));
  const data=player(p,setup,0);
  data.food=[];data.drinks=[];
@@ -516,7 +482,7 @@ function roomData(p,setup,level){
    if(p.lab[k]==null)fail(t('暂未读全迷宫战斗增益。请打开迷宫页后重读。','Labyrinth upgrades unavailable. Open Labyrinth, then rescan.'));
    lab[k]=p.lab[k];
  }
- const result={source:'mwi-labyrinth-calc-clear-rate-overlay',version:1,monsterHrid:'/monsters/mimic',
+ const result={source:'mwi-labyrinth-calc-clear-rate-overlay',version:1,monsterHrid:'/monsters/'+key,
     roomLevel:+level,ownerKey:'live:'+p.id,roomType:'combat',uiLanguage:lang,importSet:{player:data,labyrinth:lab}};
  for(const key of ['coffee','food','tea']){
    const v=p.crate[key];
@@ -574,7 +540,7 @@ strong,.good{color:var(--accent)}.warn{color:var(--warn)}table{color:var(--text)
 <select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">EN</option></select>
 <select id="theme"><option value="auto"></option><option value="light"></option><option value="dark"></option></select>
 <button id="close"></button>
-<div class="row" style="width:100%"><button id="scan"></button><button id="side"></button><small>MWI Herd · 0.3.1</small></div>
+<div class="row" style="width:100%"><button id="scan"></button><button id="side"></button><small>MWI Herd · 0.4.0</small></div>
 </header>
 <div id="note" role="status"></div><div id="body"></div></section>`;
 document.body.append(host);
@@ -651,7 +617,7 @@ function handoffRoom(payload){
  function receive(e){
    if(e.origin!==SIM||e.source!==tab||e.data?.id!==id||e.data.type!=='mwi-planner-ready')return;
    cleanup();tab.postMessage({type:'mwi-planner-delivery',kind:'room',id,payload},SIM);
-   note(t('已交给 LayU。请核对单房配置，运行由我们确认。','Sent to LayU. Check the room setup before starting the simulation.'));
+   note(t('LayU 已请求接收配置。请在新标签页核对单房并手动运行。','LayU requested the setup. Check the room in the new tab and run it there.'));
  }
  win.addEventListener('message',receive);
  const end=Date.now()+55000;
@@ -661,12 +627,32 @@ function handoffRoom(payload){
  },350);
  note(t('等待 LayU 的迷宫页面接收…','Waiting for LayU Labyrinth…'));
 }
+const importFeedback=state=>({
+ ready:t('LayU 页面已收到配置，等待你确认替换。','LayU received the draft. Confirm replacement there.'),
+ closed:t('LayU 导入窗口已关闭。请在 LayU 核对配置并手动运行。','LayU import dialog closed. Verify the setup and run it there.'),
+ rejected:t('LayU 导入提示错误，请在新标签页检查。','LayU reported an import error. Check the new tab.'),
+ timeout:t('未确认导入状态。请在 LayU 检查，必要时用 JSON 手动导入。','Import status unknown. Check LayU or import the JSON manually.')
+})[state];
+let waitingTeam=null;
 function sendTeam(payload){
- const id=idFor(), k='team:'+id;
+ const id=idFor(), k='team:'+id, receipt='receipt:'+id;
  gmPut(k,{time:Date.now(),payload});
- if(!win.open(SIM+'/?cowDraft='+id+'#simulator','_blank')){remove(k);fail(t('请允许打开 LayU 弹窗。','Allow pop-ups to open LayU.'))}
- setTimeout(()=>remove(k),ttl);
- note(t('仅传递战斗配置。请到 LayU 确认替换，核对队员和地图。','Combat setup sent. Confirm replacement in LayU and check the party and zone.'));
+ const tab=win.open(SIM+'/?cowDraft='+id+'#simulator','_blank');
+ if(!tab){remove(k);fail(t('请允许打开 LayU 弹窗。','Allow pop-ups to open LayU.'))}
+ waitingTeam=id;
+ note(t('等待 LayU 接收配置…','Waiting for LayU to receive the setup…'));
+ const end=Date.now()+ttl;
+ let state='';
+ const timer=setInterval(()=>{
+   const delivered=gmGet(receipt)?.state;
+   if(waitingTeam===id&&delivered&&delivered!==state&&importFeedback(delivered)){
+     state=delivered;note(importFeedback(state));
+   }
+   if(waitingTeam!==id||state==='closed'||Date.now()>=end||tab.closed){
+     if(waitingTeam===id&&!state)note(importFeedback('timeout'));
+     clearInterval(timer);remove(k);remove(receipt);
+   }
+ },450);
 }
 async function receiveTeam(){
  const id=new URL(location.href).searchParams.get('cowDraft');
@@ -675,6 +661,11 @@ async function receiveTeam(){
  if(!fresh(packet?.time)||!packet.payload?.players?.length){host.remove();return}
  remove(k);
  const config=packet.payload;
+ const feedback=state=>{
+   if(fresh(packet.time))gmPut('receipt:'+id,{time:Date.now(),state});
+ };
+ feedback('ready');
+ let pending=false;
  visible(true);$('#scan').hidden=true;
  $('#open').onclick=()=>visible(true);
  refreshBody=()=>{$('#body').innerHTML=`<h3>${t('导入 LayU 战斗模拟器','Import into LayU')}</h3><p>${config.players.map(p=>esc(p.name)).join(' · ')}</p><p>${t('将替换规划助手当前草稿。先保存需要保留的修改。不会自动开跑。','This will replace the current planner draft. Save any changes you want to keep first. The simulation will not start automatically.')}</p>
@@ -684,14 +675,31 @@ async function receiveTeam(){
    if(act==='save')return download(config,'MWI-team');
    const root=win.document.querySelector('#simulator');
    if(!root||root.hidden||location.hash!=='#simulator')fail(t('请打开 LayU 的战斗模拟器。','Open the LayU combat simulator.'));
-   const dlg=()=>win.document.querySelector('.sim-party-add-dialog[open]')||win.document.querySelector('.sim-party-add-dialog:not([hidden]) [data-sim-party-paste-input]')?.closest('.sim-party-add-dialog');
-   if(!dlg())root.querySelector('[data-sim-modal="partyAdd"]')?.click();
-   for(let i=0;i<20&&!dlg()?.querySelector('[data-sim-party-paste-input]');i++)await wait(100);
-   const dialog=dlg(), box=dialog?.querySelector('[data-sim-party-paste-input]'), submit=dialog?.querySelector('[data-sim-party-replace-submit]');
-   if(!box||!submit||submit.disabled)fail(t('请切到规划助手版并打开「添加队员」后重试，也可保存 JSON 手动导入。','Switch to Planner, open Add Member and try again, or import the JSON manually.'));
-   box.value=JSON.stringify(config);box.dispatchEvent(new win.Event('input',{bubbles:true}));submit.click();
-   await wait(500);
-   note(dialog.querySelector('.sim-party-paste-error')?.textContent?.trim()||t('已交给模拟器。请检查队伍、地图、食饮和卷轴开关。','Sent to the simulator. Review the party, zone, supplies and scroll settings.'));
+   if(pending)return;
+   pending=true;
+   try{
+     const dlg=()=>win.document.querySelector('dialog.sim-party-add-dialog[open]:not([hidden])');
+     if(!dlg())root.querySelector('[data-sim-modal="partyAdd"]')?.click();
+     for(let i=0;i<30&&!dlg()?.querySelector('[data-sim-party-paste-input]');i++)await wait(100);
+     const dialog=dlg(), box=dialog?.querySelector('[data-sim-party-paste-input]'), submit=dialog?.querySelector('[data-sim-party-replace-submit]');
+     if(!box||!submit||submit.disabled||!box.getClientRects().length||!submit.getClientRects().length){
+       feedback('timeout');
+       fail(t('请切到规划助手版并打开「添加队员」后重试，也可保存 JSON 手动导入。','Switch to Planner, open Add Member and try again, or import the JSON manually.'));
+     }
+     box.value=JSON.stringify(config);
+     box.dispatchEvent(new win.Event('input',{bubbles:true}));
+     note(t('等待 LayU 的导入反馈…','Waiting for import feedback…'));
+     submit.click();
+     for(let i=0;i<100;i++){
+       await wait(100);
+       const error=dialog.querySelector('.sim-party-paste-error')?.textContent?.trim();
+       if(error){feedback('rejected');note(error);return}
+       if(!dialog.isConnected||!dialog.open||dialog.hidden){
+         feedback('closed');note(importFeedback('closed'));return;
+       }
+     }
+     feedback('timeout');note(importFeedback('timeout'));
+   }finally{pending=false}
  });
 }
 if(!game){receiveTeam().catch(notifyError);return}
@@ -705,12 +713,16 @@ GM_addValueChangeListener(prefix+'request',async (_k,_old,req,remote)=>{
  gmPut(k,{...result,time:Date.now()});
  setTimeout(()=>remove(k),15000);
 });
-let profiles=[],focus='',page='overview',target='mimic',sourceId='',drafts={},chosen={},notice=[],loaded=null,roomLevel=190;
+let profiles=[],focus='',page='overview',target='',sourceId='',drafts={},chosen={},notice=[],loaded=null,roomLevel='';
 const current=()=>profiles.find(p=>p.id===focus);
 let showTools=false, scanInfo=null;
-const rooms={mimic:'宝箱怪',...Object.fromEntries(Object.keys(necklaces).map(k=>[k,life[k]]))};
-const maps={golem_cave:'魔像洞穴',sorcerers_tower:'巫师塔',infernal_abyss:'地狱深渊'};
-Object.assign(labels,maps);
+const localOptions={};
+const rooms={...foes,...localOptions.rooms};
+let partyOrder=[],manualZone='',manualTier='',hours='';
+const orderedParty=()=>[...profiles].sort((a,b)=>{
+ const rank=p=>partyOrder.includes(p.id)?partyOrder.indexOf(p.id):partyOrder.length;
+ return rank(a)-rank(b);
+});
 const select=(id,choices,selected)=>`<select id="${id}">${choices.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(selected)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 function ownCheck(){
  const p=snapshot();
@@ -743,7 +755,7 @@ async function scan(){
    profiles=[...seen.values()];focus=p.id;
    scanInfo={characters:profiles.length,unreadableReplies,duplicateReplies};
    if(loaded){
-     try{loadConfig(loaded)}catch{loaded=null;drafts={};chosen={};problems.push(['原文件和本轮角色不匹配，已移除草稿','The saved route did not match this scan. Draft cleared.'])}
+     try{loadConfig(loaded)}catch{unload();problems.push(['原文件和本轮角色不匹配，已移除草稿','The saved route did not match this scan. Draft cleared.'])}
    }
    for(const q of profiles)if(chosen[q.id]&&chosen[q.id]!=='loaded'&&!q.presets[chosen[q.id]])chosen[q.id]='';
    notice=problems;note('');render();
@@ -768,7 +780,7 @@ function loadConfig(raw){
  const dungeon=s.useDungeon===true;
  if(dungeon&&!/^\/actions\/combat\/[a-z_0-9]+$/.test(s.dungeonHrid))fail(t('副本地址不受支持。','Unsupported dungeon identifier.'));
  loaded=raw;drafts=next;
- profiles.sort((a,b)=>(next[a.id]?order.indexOf(a.id):100)-(next[b.id]?order.indexOf(b.id):100));
+ partyOrder=order;hours='';
  chosen=Object.fromEntries(profiles.map(p=>[p.id,next[p.id]?'loaded':'skip']));
  target='loaded';focus=next[focus]?focus:order[0];page='draft';sourceId='';
 }
@@ -786,13 +798,18 @@ function checkScanAge(members){
 }
 function teamData(){
  const s=loaded?.simulationSettings||{};
- const members=profiles.filter(p=>chosen[p.id]!=='skip');
+ const members=orderedParty().filter(p=>chosen[p.id]!=='skip');
  if(!members.length||members.length>5)fail(t('请选择 1–5 个角色。','Choose 1–5 characters.'));
  checkScanAge(members);
+ const zone=s.zoneHrid||$('#zone').value.trim();
+ const tier=s.zoneHrid?s.difficultyTier:$('#tier').value;
+ const duration=$('#hours').value;
+ if(!/^\/actions\/combat\/[a-z0-9_]+$/.test(zone))fail(t('请填入地图标识，或导入 LayU 配置。','Enter a combat zone ID or import a LayU configuration.'));
+ if(tier===''||num(tier,10)!==Number(tier))fail(t('请填写 0–10 的难度。','Enter a tier from 0 to 10.'));
+ if(!positive(duration,720))fail(t('请填写 1–720 小时。','Enter a duration from 1 to 720 hours.'));
  const simulationSettings={mode:'zone',useDungeon:s.useDungeon===true,
-   zoneHrid:s.zoneHrid||'/actions/combat/'+$('#zone').value,dungeonHrid:s.useDungeon?s.dungeonHrid:'',
-   difficultyTier:s.zoneHrid?num(s.difficultyTier,10):num($('#tier').value,10),
-   simulationTimeHours:positive($('#hours').value,720)||24,isTask:false,isGuildTrial:false,combatScrollsEnabled:false};
+   zoneHrid:zone,dungeonHrid:s.useDungeon?s.dungeonHrid:'',
+   difficultyTier:Number(tier),simulationTimeHours:Number(duration),isTask:false,isGuildTrial:false,combatScrollsEnabled:false};
  return {format:'mwi-vue-group',version:2,players:members.map((p,i)=>player(p,pick(p),i)),simulationSettings};
 }
 const modifierLabels={
@@ -847,73 +864,87 @@ function modeName(mode){
  return t('模式未知','Unknown mode');
 }
 function overview(p){
- const bag=stock.bind(null,p), cap=p.lab.labyrinthTorchCap;
- const hasBelt=['talisman_belt','dragon_belt'].some(x=>owned(p,x)>=0);
- const rolled=p.talismans?.filter(x=>x.talismanTypeHrid==='/talisman_types/combat').length||0;
- const cnt=Math.max(0,2-rolled-bag('basic_talisman_core'));
- const pouch=owned(p,'guzzling_pouch');
- const artisan=[3,4].includes(pouch);
- const a=hasBelt?0:artisan?445:500,b=cnt*(artisan?178:200);
- const need={ethereal_fabric:[t('空灵布料','Ethereal Fabric'),a],dragon_leather:[t('龙皮革','Dragon Leather'),a],eternal_cheese:[t('永恒奶酪','Eternal Cheese'),a+b],ancient_lumber:[t('远古木板','Ancient Lumber'),b]};
- const allSkills={...life,...combat};
- const weak=Object.keys(allSkills).sort((x,y)=>p.skills[x]-p.skills[y]);
- return stoneView(p)+`<article><strong>${t('全职业进度','All skills')}</strong>　${t('生活 115','Skilling 115')} · ${Object.keys(life).filter(k=>p.skills[k]>=115).length}/10　${t('战斗 110','Combat 110')} · ${Object.keys(combat).filter(k=>p.skills[k]>=110).length}/7
- <p>${t('最低三项','Lowest three')}　${weak.slice(0,3).map(k=>t(allSkills[k],displayId(k))+' '+p.skills[k]).join(t('、',', '))}</p>
- <p>${t('攻击 ','Attack ')}${p.skills.attack} · ${p.skills.attack<126?t('离 126 差 '+(126-p.skills.attack)+' 级，先核对主修攻击护符',(126-p.skills.attack)+' levels to 126. Check your Attack Charm.'):t('检查防御和副修护符','Review Defense and secondary skill charms.')}</p>
- <small>${t('阶段参考，不代表迷宫毕业。','Milestones only. Check individual rooms for Labyrinth readiness.')}</small>
- <details><summary>${t('全部 17 项技能','All 17 skills')}</summary>${weak.map(k=>t(allSkills[k],displayId(k))+' '+p.skills[k]).join('　')}</details></article>
- <article><strong>${t('迷宫','Labyrinth')}</strong>${t('　入场 ','　Entries ')}${p.lab.labyrinthEntries??t('未知','unknown')}${t('　代币 ','　Tokens ')}${bag('labyrinth_token')}
- <p>${t('普通火把 ','Basic torches ')}${bag('basic_torch')} / ${cap??t('未知','unknown')}　${cap?t('补满需 ','Refill in ')+Math.max(0,Math.ceil((cap-bag('basic_torch'))/10))+t(' 批',' batches'):''}</p>
- <p>${t('斗篷上限 ','Shroud capacity ')}${p.lab.labyrinthShroudCap??t('未知','unknown')}${t('　专业成功 Lv.','　Skilling success Lv.')}${p.lab.labyrinthSkillingSuccessLevel??'?'}</p>
- <small>${t('只看背包，不计已带进迷宫的物资。同房最多 20 试不重复扣火。','Bag only. Excludes supplies already in the Labyrinth. Up to 20 attempts per room share one torch cost.')}</small>
- <p>${button('mimic',t('对比宝箱怪与生活预设','Compare Mimic and skilling loadouts'),true)}</p></article>
- <article><strong>${hasBelt?t('腰带已有','Belt owned'):t('腰带待做','Craft a belt')}${t(' · 仓内核心 ',' · Basic cores in bag ')}${bag('basic_talisman_core')}</strong>
- <p>${t('目标两颗战斗符石，还需制作核心 ','Two combat talismans · cores to craft ')}${cnt} · ${artisan?t('暴饮之囊 +','Guzzling Pouch +')+pouch+t(' 配工匠茶',' with Artisan Tea'):t('未确认暴饮 +3/+4，按原价预留','Full cost without a verified +3/+4 pouch')}</p>
- <table>${Object.entries(need).map(([k,[title,required]])=>`<tr><td>${title}</td><td>${t('现有 ','In stock ')}${bag(k)}</td><td>${t('缺 ','Need ')}${Math.max(0,required-bag(k))}</td></tr>`).join('')}</table>
- <small>${p.talismanStatus==='complete'?t('已扣除现有战斗符石和仓内基础核心。','Owned combat talismans and spare cores are deducted.'):t('符石未读全，缺口仅作上限参考。','Incomplete talisman data. Gaps are upper bounds.')}</small>
- <p>${t('海盗精炼箱 ','Pirate refinement chests ')}${bag('pirate_refinement_chest')}${t(' · 精炼片 ',' · Shards ')}${bag('pirate_refinement_shard')}</p></article>`;
+ if(localOptions.summary)return stoneView(p)+localOptions.summary(p);
+ const skills=Object.entries({...life,...combat}).map(([key,name])=>esc(t(name,displayId(key)))+' '+p.skills[key]);
+ const cap=p.lab.labyrinthTorchCap;
+ return stoneView(p)+`<article><strong>${t('技能','Skills')}</strong><p>${skills.join(' · ')}</p></article>
+ <article><strong>${t('迷宫','Labyrinth')}</strong>　${t('入场','Entries')} ${p.lab.labyrinthEntries??'?'} · ${t('代币','Tokens')} ${stock(p,'labyrinth_token')}
+ <p>${t('普通火把','Basic torches')} ${stock(p,'basic_torch')} / ${cap??'?'} · ${t('斗篷上限','Shroud capacity')} ${p.lab.labyrinthShroudCap??'?'}</p>
+ ${button('rooms',t('查看房间配装','View room loadouts'))}</article>`;
 }
 function presetOptions(p,withNew){
  return [['',t('当前穿戴','Equipped now')],...Object.entries(p.presets).filter(([,l])=>l.type==='/action_types/combat'||!l.type).map(([id,l])=>[id,l.name]),
    ...(withNew&&drafts[p.id]?[['loaded',t('导入的路线配置','Imported route')]]:[])];
 }
+function assignedRooms(p){
+ return Object.entries(rooms).filter(([k])=>p.roomIds[k]&&p.presets[p.roomIds[k]])
+   .map(([k,v])=>[k,t(v,displayId(k))]);
+}
+function selectedSetup(p){
+ if(target==='loaded')return {base:p.presets[sourceId]||p.current,setup:drafts[p.id]};
+ const base=p.presets[p.roomIds[target]];
+ const choice=base?localOptions.candidate?.(p,target):null;
+ return {base,setup:choice?.setup||base,hint:choice?.hint};
+}
 function draftView(p){
- if(target==='loaded'&&!drafts[p.id])target='mimic';
- const choice=select('target',[...(drafts[p.id]?[['loaded',t('路线 JSON','Route JSON')]]:[]),...Object.entries(rooms).map(([k,v])=>[k,t(v,displayId(k))])],target);
+ const options=assignedRooms(p);
+ if(drafts[p.id])options.push(['loaded',t('导入配置','Imported setup')]);
+ if(!options.some(([k])=>k===target))target=options[0]?.[0]||'';
+ const refresh=button('recheck',t('重读当前角色','Refresh character'));
+ if(!target)return `<article>${t('未读到已绑定配装的战斗房。请先在游戏内分配，或导入本地配置。','No combat room loadout found. Assign one in the game or import a local setup.')}<p>${refresh}</p></article>`;
  const imported=target==='loaded', id=imported?sourceId:p.roomIds[target];
- const base=imported?(p.presets[id]||p.current):p.presets[id];
- const top=`<div class="row">${t('导入草稿 ','Draft ')}${choice}</div>${imported?t('<p>对照 ','<p>Compare with ')+select('source',presetOptions(p,false),sourceId)+'</p>':''}`;
- if(!base)return top+t('<article>未识别该房间绑定的预设。请先在游戏迷宫页指定配装，再重读。已有路线文件也可从下方直接导入。</article>','<article>Assign a loadout to this room in the game and rescan, or import a route file above.</article>');
- const d=imported?drafts[p.id]:draft(p,target), rows=diffs(base,d);
- const shared=id?Object.entries(p.roomIds).filter(([,v])=>v&&v===id).map(([k])=>t(foes[k]||life[k],displayId(k))):[];
+ const {base,setup:d,hint}=selectedSetup(p);
+ const shared=id?Object.entries(p.roomIds).filter(([,v])=>v&&String(v)===String(id)).map(([k])=>t(foes[k]||life[k],displayId(k))):[];
+ const changes=d!==base, rows=changes?diffs(base,d):[];
  const flags=issues(p,d);
- const isMimic=target==='mimic';
- const match=Object.values(mimicGear).every((k,i)=>owned(p,k)===[5,5,3,3][i])&&p.skills.melee===104&&p.skills.defense===120;
- return top+`<article><strong>${esc(base.name||t('当前穿戴','Equipped now'))} · ${rows.length}${t(' 项差异',' differences')}</strong>
- ${shared.length>1?t('<p class="warn">共用预设 · ','<p class="warn">Shared loadout · ')+shared.join(t('、',', '))+t('。换装会影响这些房间。</p>','. Changes affect all these rooms.</p>'):''}
- ${!imported&&!isMimic&&shared.length>1?'<p>'+button('split',splitRooms?t('切回共用方案','Use shared setup'):t('查看拆分方案','Compare separate setups'))+' '+(splitRooms?t('单独设置需额外预设位。','Separate setups require extra loadout slots.'):t('共用时比较速度项链。','The shared setup uses a Necklace of Speed.'))+'</p>':''}
+ const top=`<div class="row">${t('选择配置','Setup')} ${select('target',options,target)}</div>
+ ${imported?'<p>'+t('对照 ','Compare with ')+select('source',presetOptions(p,false),sourceId)+'</p>':''}`;
+ const room=Object.hasOwn(foes,target);
+ return top+`<article><strong>${esc(base.name||t('当前穿戴','Equipped now'))}</strong>
+ <p>${esc(displayGear(base.equipment.weapon))} · ${esc(base.abilities.map(ability).filter(Boolean).map(label).join(' / '))}</p>
+ ${shared.length>1?'<p class="warn">'+t('共用预设 · ','Shared loadout · ')+esc(shared.join(' / '))+'</p>':''}
  ${flags.length?'<p class="warn">'+esc(flags.join(t('，',', ')))+'</p>':''}
- ${isMimic?t('<p>反盾输出候选 · 无敌、挑衅、狂暴、尖刺防护、惩戒，五项恢复默认触发。','<p>Reflect build · Invincible, Provoke, Berserk, Spike Shell, Retribution. Reset all five triggers to their defaults. ')+(match?'':t('等级或装备与样例不同，请复测。','Your gear or levels differ from the example. Simulate before switching.'))+'</p>':imported?'':t('<p>项链候选只用于迷宫，请核对动作数与单次进度。已有贤者项链时不建议照搬。</p>','<p>Labyrinth only. Check action count and progress per action before switching, especially if you have a Philosopher’s Necklace.</p>')}
+ ${changes?`<strong>${rows.length}${t(' 项差异',' differences')}</strong>
+ ${hint?'<p>'+hint+'</p>':''}
  <p class="sub">${t('左边是原值，右边是草稿。点右侧名称定位游戏中已显示的选项。游戏会逐格保存，请亲自确认。','Current on the left, draft on the right. Click a name to highlight a visible option in the game. Check before selecting. Each slot saves immediately.')}</p>
  <table>${rows.map((r,i)=>`<tr><td>${esc(r.where)}</td><td>${esc(r.from)}</td><td>${r.key&&!r.where.endsWith(t('触发','trigger'))?button('locate:'+i,r.to):esc(r.to)}</td></tr>`).join('')}</table>
  ${!rows.length?t('<p>所比较各项一致。</p>','<p>All compared slots match.</p>'):''}
- <div class="row">${button('recheck',t('重新对比','Compare again')) }${button('plan',t('保存差异 JSON','Save changes as JSON'))}</div></article>
- ${isMimic?`<article><strong>${t('LayU · 宝箱怪','LayU · Mimic')}</strong><p>${esc(Object.values(p.crate).map(label).join(' · '))}</p><div class="row">${t('房间 ','Level ')}<input id="level" type="number" min="1" max="400" value="${roomLevel}">${button('orig',t('原装 → LayU','Original → LayU')) }${button('new',t('草稿 → LayU','Draft → LayU'),true)}</div><p>${button('roomfile',t('下载单房 JSON','Save room JSON'))}</p><small>${t('发送该角色 ID、名称、战斗配置与迷宫增益，需在 LayU 切到对应角色。未识别的补给箱请核对。不会自动开跑。','Sends the character ID, name, combat setup and Labyrinth upgrades. Select this character in LayU and check the crates before running.')}</small></article>`:''}`;
+ <p>${button('plan',t('保存差异 JSON','Save changes as JSON'))}</p>`:''}
+ ${refresh}</article>
+ ${room?`<article><strong>LayU · ${esc(t(foes[target],displayId(target)))}</strong>
+ <p>${esc(Object.values(p.crate).map(label).join(' · '))}</p>
+ <div class="row"><label>${t('房间等级','Room level')} <input id="level" type="number" min="1" max="400" value="${roomLevel}"></label>
+ ${button('orig',t('原装 → LayU','Original → LayU'),true)}
+ ${changes?button('new',t('草稿 → LayU','Draft → LayU')):''}</div>
+ <p>${button('roomfile',t('下载单房 JSON','Save room JSON'))} ${changes?button('altfile',t('下载草稿 JSON','Save draft JSON')):''}</p>
+ <small>${t('仅发送所选角色的 ID、名称、战斗预设、补给箱和迷宫增益。在 LayU 核对角色并手动运行，结果在该站点查看。','Sends this character’s ID, name, loadout, crates and upgrades only. Check the character, run and view results in LayU.')}</small></article>`:''}`;
 }
 function teamView(){
  const s=loaded?.simulationSettings||{};
- return profiles.map(p=>{
+ const fromGame=[...new Set(profiles.flatMap(p=>(p.actionQueue||[]).map(a=>a.actionHrid).filter(k=>k?.startsWith('/actions/combat/'))))];
+ const active=profiles.filter(p=>chosen[p.id]!=='skip').map(p=>p.actionQueue?.[0]);
+ const first=active[0];
+ const shared=first?.actionHrid?.startsWith('/actions/combat/')&&
+   active.every(a=>a?.actionHrid===first.actionHrid&&a.difficultyTier===first.difficultyTier);
+ const zone=manualZone||(shared?first.actionHrid:'');
+ const tier=manualTier!==''?manualTier:shared&&zone===first.actionHrid?first.difficultyTier:'';
+ const fields=s.zoneHrid?esc(label(s.dungeonHrid||s.zoneHrid)+' T'+num(s.difficultyTier)):
+   `<label>${t('地图标识','Zone ID')} <input type="text" list="zones" id="zone" placeholder="/actions/combat/…" value="${esc(zone)}"></label>
+    <datalist id="zones">${fromGame.map(k=>`<option value="${esc(k)}"></option>`).join('')}</datalist>
+    <label>${t('难度','Tier')} <input type="number" min="0" max="10" id="tier" value="${esc(tier)}"></label>`;
+ return orderedParty().map(p=>{
    const flags=chosen[p.id]==='skip'?[]:issues(p,pick(p));
    return `<article><b>${esc(p.name)}</b>　${select('sel'+p.id,[['skip',t('不带入','Exclude')],...presetOptions(p,true)],chosen[p.id]||'')}
    <p class="sub">${chosen[p.id]==='skip'?t('未加入','Excluded'):esc(displayGear(pick(p).equipment.weapon)+' · '+pick(p).abilities.map(ability).map(label).join(' / '))}</p>
    ${flags.length?'<p class="warn">'+esc(flags.join(t('，',', ')))+'</p>':''}</article>`;
- }).join('')+`<article><div class="row">${s.zoneHrid?esc(label(s.dungeonHrid||s.zoneHrid)+' T'+num(s.difficultyTier)):select('zone',Object.entries(maps).map(([k,v])=>[k,t(v,displayId(k))]),'golem_cave')+' T<input type="number" min="0" max="10" id="tier" value="4">'} <input type="number" min="1" max="720" id="hours" value="${positive(s.simulationTimeHours,720)||24}">${t(' 小时',' hours')}</div>
+ }).join('')+`<article><div class="row">${fields}
+ <label>${t('小时','Hours')} <input type="number" min="1" max="720" id="hours" value="${esc(hours||positive(s.simulationTimeHours,720)||'')}"></label></div>
+ ${s.zoneHrid?'':'<p class="sub">'+t('从战斗队列中选取地图标识、手填，或导入 LayU 的队伍 JSON。','Use a zone ID from the combat queue, enter one or import LayU party JSON.')+'</p>'}
  <p>${t('使用本轮角色与技能等级，关闭战斗卷轴。核对食饮、腰带与符石后再运行。','Uses scanned levels with combat scrolls off. Check food, drinks, belts and talismans before running.')}</p><div class="row">${button('team',t('发往 LayU','Send to LayU'),true)}${button('teamfile',t('下载队伍 JSON','Save party JSON'))}</div>
  <small>${t('仅发送选中角色名与模拟所需战斗数据，不含库存。请先保存模拟器旧草稿。','Only selected names and combat data are sent. Inventory stays local. Save your previous LayU draft first.')}</small></article>`;
 }
 
-const bundled={};
-let library={...bundled,...gmGet('library')};
+let library={...localOptions.library,...gmGet('library')};
 function addFiles(list){
  const next={...library};
  for(const [title,o] of list){
@@ -926,12 +957,14 @@ function addFiles(list){
      return {name:p.name,characterId:positive(p.characterId,Number.MAX_SAFE_INTEGER),...parseSetup(p,{})};
    });
    if(!clean.length)fail(t('没有启用的角色。','No active characters.'));
+   if(s.zoneHrid&&s.difficultyTier!=null&&num(s.difficultyTier,10)!==Number(s.difficultyTier))
+     fail(t('请检查配置的地图难度。','Check the imported tier.'));
    next[title]={format:'mwi-vue-group',players:clean,simulationSettings:{
      zoneHrid:s.zoneHrid||'',dungeonHrid:s.dungeonHrid||'',useDungeon:s.useDungeon===true,
-     difficultyTier:num(s.difficultyTier,10),simulationTimeHours:positive(s.simulationTimeHours,720)||24}};
+     difficultyTier:num(s.difficultyTier,10),simulationTimeHours:positive(s.simulationTimeHours,720)||null}};
  }
  if(sign(next).length>2000000)fail(t('路线库超过 2 MB，请清理后再加。','Route library exceeds 2 MB. Clear space before importing.'));
- gmPut('library',Object.fromEntries(Object.entries(next).filter(([k,v])=>v!==bundled[k])));library=next;
+ gmPut('library',Object.fromEntries(Object.entries(next).filter(([k,v])=>v!==localOptions.library?.[k])));library=next;
 }
 function preview(){
  const headings=lang==='zh'?['角色','背包','符石','技能','预设']:['Character','Bag','Stones','Skills','Sets'];
@@ -948,8 +981,9 @@ function preview(){
 }
 function render(){
  const p=current();if(!p)return;
- const tabs=[['overview',t('实仓分析','Overview')],['draft',t('配装草稿','Draft')],['team',t('队伍 → LayU','Party → LayU')]];
- const options=Object.keys(library).map((k,i)=>[i,routeTitle(k)]);
+ const tabs=[['overview',t('实仓分析','Overview')],['draft',t('房间与配置','Loadouts')],['team',t('队伍 → LayU','Party → LayU')]];
+ const title=k=>localOptions.title?.(k)??k;
+ const options=Object.keys(library).map((k,i)=>[i,title(k)]);
  const body=page==='overview'?overview(p):page==='draft'?draftView(p):teamView();
  $('#body').innerHTML=`${preview()}<details id="extras" ${showTools?'open':''}><summary>${t('更多工具','More tools')}</summary>
  <div class="row">${profiles.map(q=>`<button data-do="who:${q.id}" class="${p===q?'on':''}">${esc(q.name)}</button>`).join('')}</div>
@@ -958,7 +992,7 @@ function render(){
  <div class="row">${button('add',t('＋ 导入路线','+ Import routes'))}<input multiple hidden id="files" type="file" accept=".json">
  ${options.length?select('library',[['',t('选择本地路线…','Choose a saved route…')],...options],''):''}
  ${loaded?button('unload',t('退出路线','Exit route')):''}</div>
- ${loaded?t('<small>已应用 · ','<small>Applied · ')+esc(routeTitle(Object.keys(library).find(k=>library[k]===loaded)||t('本地路线','Local route')))+'</small>':''}
+ ${loaded?t('<small>已应用 · ','<small>Applied · ')+esc(title(Object.keys(library).find(k=>library[k]===loaded)||t('本地路线','Local route')))+'</small>':''}
  ${body}
  <details><summary>${t('兼容与设置','Compatibility and settings')}</summary><div class="row">${button('report',t('旧版分析 JSON','Legacy analysis JSON'))}${button('clear',t('清除路线库','Clear saved routes'))}</div></details></details>`;
  const extras=$('#extras');
@@ -978,9 +1012,12 @@ function render(){
    if(e.target.value==='')return;
    try{loadConfig(library[options[+e.target.value][1]]);render();note('')}catch(err){notifyError(err)}
  };
- if($('#target'))$('#target').onchange=e=>{target=e.target.value;render()};
+ if($('#target'))$('#target').onchange=e=>{target=e.target.value;roomLevel='';render()};
+ if($('#zone'))$('#zone').oninput=e=>manualZone=e.target.value;
+ if($('#tier'))$('#tier').oninput=e=>manualTier=e.target.value;
+ if($('#hours'))$('#hours').oninput=e=>hours=e.target.value;
  if($('#source'))$('#source').onchange=e=>{sourceId=e.target.value;render()};
- if($('#level'))$('#level').oninput=e=>roomLevel=num(e.target.value,400);
+ if($('#level'))$('#level').oninput=e=>roomLevel=positive(e.target.value,400)||'';
  for(const q of profiles){
    const sel=$('#sel'+q.id);
    if(sel)sel.onchange=e=>{chosen[q.id]=e.target.value;render()};
@@ -1003,7 +1040,7 @@ function locate(p,row){
  note(t('先打开原生配装页和对应选择列表，再点名称定位。','Open the loadout and slot picker in the game, then click the name to locate it.'));
 }
 function unload(){
- loaded=null;drafts={};chosen={};target='mimic';sourceId='';page='overview';
+ loaded=null;drafts={};chosen={};partyOrder=[];hours='';target='';sourceId='';page='overview';
  const id=new URL(location.href).searchParams.get('characterId');
  if(profiles.some(p=>p.id===id))focus=id;
 }
@@ -1026,14 +1063,14 @@ async function exportSnapshot(kind,quick=false){
 }
 bind($('#body'),async act=>{
  const [cmd,v]=act.split(':'),p=current();
- if(cmd==='who'){focus=v;sourceId='';render();return}
+ if(cmd==='who'){focus=v;sourceId='';roomLevel='';render();return}
  if(cmd==='page'){page=v;render();return}
- if(cmd==='split'){splitRooms=!splitRooms;render();return}
- if(cmd==='mimic'){page='draft';target='mimic';render();return}
+ if(localOptions.action?.(cmd)){render();return}
+ if(cmd==='rooms'){page='draft';target='';roomLevel='';render();return}
  if(cmd==='add')return $('#files').click();
  if(cmd==='unload'){unload();render();return}
  if(cmd==='clear'){
-   if(win.confirm(t('清除自行导入的路线？内置路线会保留。','Clear imported routes? Built-in routes will remain.'))){remove('library');library={...bundled};unload();render()}return;
+   if(win.confirm(t('清除自行导入的配置？','Clear imported configurations?'))){remove('library');library={...localOptions.library};unload();render()}return;
  }
  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
  if(cmd==='inventory'||cmd==='report')return exportSnapshot(cmd);
@@ -1047,16 +1084,16 @@ bind($('#body'),async act=>{
    return cmd==='team'?sendTeam(config):download(config,'MWI-team-'+stamp);
  }
  checkScanAge([p]);
- const base=target==='loaded'?(p.presets[sourceId]||p.current):p.presets[p.roomIds[target]];
- const d=target==='loaded'?drafts[p.id]:draft(p,target);
+ const {base,setup:d}=selectedSetup(p);
  if(cmd==='locate'){
    if(live.id!==p.id)fail(t('请到该角色自己的游戏页定位。','Open this character’s tab to locate the item.'));
    return locate(p,diffs(base,d)[+v]);
  }
  if(cmd==='plan')return download({name:p.name,preset:base.name||t('当前穿戴','Equipped now'),suggested:d,changes:diffs(base,d)},'MWI-changes-'+stamp);
- if(['orig','new','roomfile'].includes(cmd)){
-   const raw=roomData(p,cmd==='orig'?base:d,roomLevel);
-   return cmd==='roomfile'?download(raw,'MWI-mimic-'+roomLevel):handoffRoom(raw);
+ if(['orig','new','roomfile','altfile'].includes(cmd)){
+   const original=cmd==='orig'||cmd==='roomfile';
+   const raw=roomData(p,original?base:d,target,roomLevel);
+   return cmd.endsWith('file')?download(raw,'MWI-'+target+'-'+roomLevel+(original?'':'-draft')):handoffRoom(raw);
  }
 });
 refreshBody=render;
