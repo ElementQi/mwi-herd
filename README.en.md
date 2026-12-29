@@ -35,6 +35,10 @@ The [snapshot reference](SNAPSHOT.md#field-reference) covers inventory locations
 
 Export saves a local file. It does not send your inventory to an AI service or LayU. Names and loadouts reveal character progress. Keep snapshots out of public repositories. The script does not submit game actions.
 
-**More tools** retains loadout comparison and LayU handoffs. A manual handoff shares the selected combat setup. A single-room handoff also includes a character identifier. Run simulations in LayU. [Compatibility, troubleshooting and tests](SNAPSHOT.md#usage-notes)
+## Simulate in LayU
+
+Under **Preview → More tools**, send an assigned combat room loadout or a selected party to [LayU](https://layu.shapez.ltd/#simulator). A manual handoff shares the selected combat data. A room handoff also includes a character identifier. Check the setup and start the run in LayU. Herd reports import status only.
+
+After a batch run, save the report and use `python read_snapshot.py simulator-reports.json --layu` for a compact summary of XP, DPS, deaths and mana downtime. [Handoff and troubleshooting](SNAPSHOT.md#usage-notes)
 
 This independent community project uses the [MIT License](LICENSE) for its original work. The game and third-party materials remain the property of their respective owners.

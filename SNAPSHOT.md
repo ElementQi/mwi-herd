@@ -25,6 +25,11 @@
 
 ## 使用说明
 
+- 迷宫单房在「更多工具 → 房间与配置」中选择角色已绑定的战斗房，填写房间等级，点「原装 → LayU」。请在新标签页核对角色和补给箱。脚本不替换原预设的装备或技能。
+- 组队在「队伍 → LayU」中逐号选择装备和预设。可以导入 LayU 组队或单人 JSON，按文件顺序和地图设置填写。无导入文件时，当前行动一致才自动填入战斗地图和难度。也可手填地图标识、难度与小时数。战斗卷轴保持关闭。
+- 发送前先保存 LayU 原来的草稿。在规划助手版确认「替换当前草稿」后，助手等待页面显示导入错误或关闭导入窗口。关闭仅表示窗口状态变化。超时或页面变更时，下载 JSON 手动导入。请在 LayU 确认运行。
+- `--layu` 读取用户保存的批量报告数组，每项应有 `name` 和 `report.players`。可加 `--role` 按角色名过滤。保留每个方案的试次和未完成标记，无法取得的指标返回 null。报告不与背包快照自动合并。
+
 - 若首次没有读到，核对标签页地址和 Tampermonkey 的国服站点权限。MOUNT 或 LOADING 表示页面尚未就绪，BLOCKED 表示页面读取器未运行，CONTEXT 或 STATE 表示组件或数据未识别。反馈时只提供错误码、脚本和浏览器版本。
 - 跨页回复用脚本管理器临时存储。「更多工具」保留旧版配装草稿、路线库、LayU 和旧分析文件。选择角色后可导入本机路线，对比差异。点击游戏中的选项可能立即保存，需自行确认。已有偏好和路线会保留，路线可在「兼容与设置」清除。
 - [开发与测试](AGENTS.md)使用合成数据。实际安装验证单独记录。
@@ -43,6 +48,11 @@ Read the summary first. Check `schema`, `exporter`, `exportedAt`, `scan`, and ea
 Use `--item` for raw rows across locations, `--section` for one profile field and `--key` for a single key within it. The reader runs locally, checks bag row counts and returns an error for missing sections or unmatched roles.
 
 ## Usage notes
+
+- Under **More tools → Loadouts**, choose an assigned combat room and enter the level. **Original → LayU** uses that room's own equipment, abilities and triggers. Check your character and crates in LayU.
+- In **Party → LayU**, select characters and loadouts. An imported group or solo JSON supplies the party order and zone settings. Otherwise, a shared current battle can prefill the zone and tier. You can enter a zone ID, tier and duration manually. Combat scrolls stay off.
+- Save any existing LayU draft before confirming replacement in Planner. Herd waits for a visible error or the import dialog to close. A closed dialog does not confirm a simulation result. If the page changes or times out, download JSON for manual import. Start the run in LayU.
+- `--layu` reads a saved batch report array with `name` and `report.players` entries. Filter with `--role` if needed. Missing metrics are null. Keep simulation reports separate from observed inventories.
 
 - Check the game URL and Tampermonkey site access. MOUNT and LOADING mean the page is not ready. BLOCKED means the reader could not run. CONTEXT and STATE indicate missing components or state. Report the code and versions without private data.
 - Inter-tab responses use temporary userscript storage. More tools retains loadout drafts, saved routes, LayU and the legacy export. Each slot can save immediately in the game. Confirm changes yourself. Saved routes can be cleared in Compatibility and settings.

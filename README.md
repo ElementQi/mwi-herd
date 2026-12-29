@@ -35,6 +35,10 @@ python read_snapshot.py snapshot.json --role Demo --section presets --key 8
 
 导出只写本地文件，不会自动上传给 AI 或 LayU。角色名、装备和预设可能暴露游戏进度，请勿把真实快照提交到公开仓库。脚本不代替玩家换装或提交游戏操作。
 
-「更多工具」保留旧版的配装对照和 LayU 导入。仅在主动发送时传递选中的战斗配置，单房还要传角色标识。模拟结果请在 LayU 查看。[兼容功能、排错与测试](SNAPSHOT.md#使用说明)
+## 交给 LayU 模拟
+
+「预览 → 更多工具」可以把已绑定的战斗房预设或自选队伍交给 [LayU](https://layu.shapez.ltd/#simulator)。只有主动发送才会传递所选战斗数据，单房另需角色标识。先核对配置，在 LayU 手动运行。水桶牛只提示导入状态，模拟结果以 LayU 为准。
+
+如果使用 LayU 批量模拟，保存结果文件后运行 `python read_snapshot.py simulator-reports.json --layu`，即可把经验、秒伤、阵亡和缺蓝情况交给 Agent。[交接步骤与排错](SNAPSHOT.md#使用说明)
 
 本项目由玩家独立维护，采用 [MIT 许可证](LICENSE)。许可适用于本项目的原创内容，游戏及第三方资源归各自权利人所有。

@@ -8,10 +8,29 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 from test_smoke import BROWSER, FIXTURE, GAME, GM, JS, LAYU, ROOT, boot, download, sample
-from read_snapshot import read_group, select
+from read_snapshot import read_group, read_layu_reports, select
 
 
 class Distribution(unittest.TestCase):
+    def test_layu_batch_reports_are_distinct_from_snapshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'simulator-reports.json'
+            players = [dict(name='A',dps=17,deathsPerHour=0), dict(name='B',dps=23)]
+            report = dict(team=dict(xpPerHourTotal=111),players=players,privateField='NEVER_EXPORT')
+            path.write_text(json.dumps([dict(name='demo',report=report)]), encoding='utf-8')
+            result = read_layu_reports(path,'A')
+            self.assertNotIn('NEVER_EXPORT',str(result))
+            row = result['reports'][0]
+            self.assertEqual(row['teamXpPerHour'],111)
+            self.assertEqual(len(row['players']),1)
+            self.assertEqual(row['players'][0]['deathsPerHour'],0)
+            self.assertIsNone(row['players'][0]['oomTimeRatio'])
+            with self.assertRaises(ValueError):
+                read_layu_reports(path,'Missing')
+            path.write_text('{"profiles":[]}',encoding='utf-8')
+            with self.assertRaises(ValueError):
+                read_layu_reports(path)
+
     def test_license_travels_with_the_userscript(self):
         notice = (ROOT / 'LICENSE').read_text('utf-8').strip()
         self.assertTrue(notice.startswith('MIT License\n'))
@@ -22,7 +41,7 @@ class Distribution(unittest.TestCase):
         self.assertTrue(JS.startswith('// ==UserScript=='))
         self.assertEqual(JS.count('// ==/UserScript=='), 1)
         self.assertLessEqual(len(JS.encode('utf-8')), 2_000_000)
-        self.assertIn('const bundled={};', JS, 'Only distribute the empty public library')
+        self.assertIn('const localOptions={};', JS)
         self.assertNotIn('（自用版）', JS)
         self.assertNotIn(' (Personal)', JS)
         for doc in ['README.md', 'README.en.md', 'README.zh-CN.md', 'AGENTS.md', 'SNAPSHOT.md']:
@@ -133,8 +152,8 @@ class Behavior(unittest.TestCase):
 
     def test_one_click_character_export(self):
         state=sample(101)
-        state['characterSetting'].update(labyrinthMaxAttemptsPerRoom=20,labyrinthRushForExitFloor=4,
-                                         labyrinthSkipMimic=60,labyrinthTorchHrid='/items/basic_torch')
+        state['characterSetting'].update(labyrinthMaxAttemptsPerRoom=7,labyrinthRushForExitFloor=2,
+                                         labyrinthSkipDryad=60,labyrinthTorchHrid='/items/basic_torch')
         state['characterActions']=[dict(actionHrid='/actions/woodcutting/test_tree',currentCount=12,
                                        hasMaxCount=True,maxCount=32,privateField='NEVER_EXPORT')]
         state['communityBuffs']=[dict(hrid='/community_buff_types/experience',level=11,
@@ -169,9 +188,9 @@ class Behavior(unittest.TestCase):
         self.assertEqual(q['personalBuffs'],[])
         self.assertEqual(q['abilityXp']['/abilities/invincible'],730.5)
         self.assertEqual(q['skillingDrinks']['woodcutting'][0],'/items/efficiency_tea')
-        self.assertEqual(q['labSettings']['maxAttemptsPerRoom'],20)
-        self.assertEqual(q['labSettings']['rushForExitFloor'],4)
-        self.assertEqual(q['labSettings']['skipThresholds']['mimic'],60)
+        self.assertEqual(q['labSettings']['maxAttemptsPerRoom'],7)
+        self.assertEqual(q['labSettings']['rushForExitFloor'],2)
+        self.assertEqual(q['labSettings']['skipThresholds']['dryad'],60)
         self.assertNotIn('siren',q['labSettings']['skipThresholds'])
         self.assertEqual(q['presets']['55']['tools']['woodcutting_tool']['enhancementLevel'],7)
         expect(p.locator('#extras')).not_to_have_attribute('open','')
@@ -247,12 +266,13 @@ class Behavior(unittest.TestCase):
             self.assertEqual(profile['presets'][key]['slottedTalismans'][0]['modifiers'],spare['modifiers'])
         self.assertEqual(profile['talismanStatus'],'complete')
         expect(p.locator('#body')).to_contain_text('G6')
-        expect(p.locator('#body')).to_contain_text('cores to craft 0')
+        expect(p.locator('#body')).to_contain_text('Talismans · 3')
         p.select_option('#language','zh')
         for text in ['铁牛','攻击经验 G3','近战精准度 G1','冲泡速度 G2','待确认','锁定']:
             expect(p.locator('#body')).to_contain_text(text)
         p.select_option('#language','en')
         p.click('[data-do="page:team"]')
+        self.choose_zone(p)
         player=download(p,'teamfile')['players'][0]
         self.assertEqual(player['slottedTalismans'],[dict(slotIndex=1,talismanTypeHrid=active['talismanTypeHrid'],modifiers=[mod])])
         self.assertNotIn('talismans',player)
@@ -364,16 +384,51 @@ class Behavior(unittest.TestCase):
         p.click('#open')
         expect(p.locator('[data-do^="who:"]')).to_have_count(1,timeout=7000)
 
-    def test_single_character_costs_and_duplicate_tab(self):
+    @staticmethod
+    def choose_zone(p):
+        p.fill('#zone','/actions/combat/example_zone')
+        p.fill('#tier','2')
+        p.fill('#hours','8')
+
+    def test_unassigned_rooms_and_missing_zone(self):
+        state=sample(101)
+        state['characterSetting']={}
+        p=self.scan(state)
+        expect(p.locator('#library')).to_have_count(0)
+        p.click('[data-do=rooms]')
+        expect(p.locator('[data-do=orig]')).to_have_count(0)
+        expect(p.locator('[data-do=new]')).to_have_count(0)
+        p.click('[data-do="page:team"]')
+        expect(p.locator('#zone')).to_have_value('')
+        expect(p.locator('#tier')).to_have_value('')
+        p.click('[data-do=teamfile]')
+        expect(p.locator('#note')).to_contain_text('zone')
+        self.choose_zone(p)
+        data=download(p,'teamfile')
+        self.assertEqual(data['simulationSettings']['zoneHrid'],'/actions/combat/example_zone')
+        self.assertEqual(data['simulationSettings']['difficultyTier'],2)
+
+    def test_team_prefill_only_when_current_actions_agree(self):
+        first,second=sample(101),sample(102)
+        first['characterActions']=[dict(actionHrid='/actions/combat/demo_zone',difficultyTier=2)]
+        second['characterActions']=[dict(actionHrid='/actions/combat/demo_zone',difficultyTier=3)]
+        other=boot(self.ctx,second)
+        p=self.scan(first)
+        p.click('[data-do="page:team"]')
+        expect(p.locator('#zone')).to_have_value('')
+        expect(p.locator('#tier')).to_have_value('')
+        p.select_option('#sel102','skip')
+        expect(p.locator('#zone')).to_have_value('/actions/combat/demo_zone')
+        expect(p.locator('#tier')).to_have_value('2')
+        other.close()
+
+    def test_single_character_stock_and_duplicate_tab(self):
         other = boot(self.ctx,sample(101))
         p = self.scan(sample(101))
         expect(p.locator('[data-do^="who:"]')).to_have_count(1)
         expect(p.locator('#body')).to_contain_text('counted once')
-        expect(p.locator('#body')).to_contain_text('Refill in 15 batches')
-        for name, gap in [('Ethereal Fabric',500),('Dragon Leather',25),
-                          ('Eternal Cheese',629),('Ancient Lumber',270)]:
-            row = p.locator('tr').filter(has_text=name)
-            expect(row.locator('td').last).to_have_text(f'Need {gap}')
+        expect(p.locator('#body')).to_contain_text('214 / 360')
+        self.assertEqual(download(p,'inventory')['scan']['duplicateReplies'],1)
         other.close()
 
     def test_missing_skill_and_role_switch(self):
@@ -410,12 +465,15 @@ class Behavior(unittest.TestCase):
         expect(p.locator('#note')).to_contain_text('No unique match')
         expect(p.locator('#source')).to_have_count(0)
         upload('party',dict(format='mwi-vue-group', players=[config(102),config(101)],
-                            simulationSettings=dict(combatScrollsEnabled=True)))
+                            simulationSettings=dict(combatScrollsEnabled=True,zoneHrid='/actions/combat/test_area',difficultyTier=1,simulationTimeHours=3)))
         p.wait_for_selector('#source')
         p.click('[data-do="page:team"]')
         team=download(p,'teamfile')
         self.assertEqual([r['name'] for r in team['players']],['Demo102','Demo101'])
         self.assertFalse(team['simulationSettings']['combatScrollsEnabled'])
+        self.assertEqual(team['simulationSettings']['zoneHrid'],'/actions/combat/test_area')
+        self.assertEqual(team['simulationSettings']['difficultyTier'],1)
+        self.assertEqual(team['simulationSettings']['simulationTimeHours'],3)
         for r in team['players']:
             self.assertEqual(r['abilities'][0]['level'],25)
             self.assertEqual(r['combatScrolls'],{})
@@ -429,6 +487,7 @@ class Behavior(unittest.TestCase):
     def test_blocked_popup_and_old_scan(self):
         p=self.scan(sample(101))
         p.click('[data-do="page:team"]')
+        self.choose_zone(p)
         p.evaluate('window.open=()=>null')
         p.click('[data-do=team]')
         expect(p.locator('#note')).to_contain_text('Allow pop-ups')
@@ -441,11 +500,12 @@ class Behavior(unittest.TestCase):
         boot(self.ctx,sample(102))
         p=self.scan(sample(101))
         expect(p.locator('[data-do^="who:"]')).to_have_count(2)
-        p.click('[data-do=mimic]')
+        p.click('[data-do=rooms]')
         p.clock.set_fixed_time(p.evaluate('Date.now()') / 1000 + 310)
         p.click('[data-do=recheck]')
         expect(p.locator('#note')).to_contain_text('Current character refreshed')
         p.click('[data-do="page:team"]')
+        self.choose_zone(p)
         p.evaluate('() => { window.open=()=>{window.openAttempted=true;return null} }')
         self.assertFalse(p.evaluate('Boolean(window.openAttempted)'))
         p.click('[data-do=team]')
@@ -455,6 +515,7 @@ class Behavior(unittest.TestCase):
         p.click('[data-do=teamfile]')
         expect(p.locator('#note')).to_contain_text('Demo102')
         p.select_option('#sel102','skip')
+        self.choose_zone(p)
         team=download(p,'teamfile')
         self.assertEqual([r['name'] for r in team['players']],['Demo101'])
 
