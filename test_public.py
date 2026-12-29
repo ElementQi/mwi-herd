@@ -1,11 +1,14 @@
 """Offline release checks using synthetic data only. No Greasy Fork access."""
 import json
 import re
+import tempfile
 import unittest
 from collections import defaultdict
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 from test_smoke import BROWSER, FIXTURE, GAME, GM, JS, LAYU, ROOT, boot, download, sample
+from read_snapshot import read_group, select
 
 
 class Distribution(unittest.TestCase):
@@ -16,11 +19,16 @@ class Distribution(unittest.TestCase):
         self.assertIn('const bundled={};', JS, 'Only distribute the empty public library')
         self.assertNotIn('（自用版）', JS)
         self.assertNotIn(' (Personal)', JS)
-        for doc in ['README.md', 'README.en.md', 'README.zh-CN.md', 'AGENTS.md']:
+        for doc in ['README.md', 'README.en.md', 'README.zh-CN.md', 'AGENTS.md', 'SNAPSHOT.md']:
             content = (ROOT / doc).read_text('utf-8')
             for target in re.findall(r'\]\(([^)]+)\)', content):
                 if not target.startswith('https://'):
-                    self.assertTrue((ROOT / target.split('#')[0]).is_file(), target)
+                    name, _, anchor = target.partition('#')
+                    linked = ROOT / (name or doc)
+                    self.assertTrue(linked.is_file(), target)
+                    if anchor:
+                        headings = re.findall(r'^#+ (.+)$', linked.read_text('utf-8'), re.M)
+                        self.assertIn(anchor, [h.lower().replace(' ', '-') for h in headings])
 
     def test_chinese_home_and_language_links(self):
         home = (ROOT / 'README.md').read_text('utf-8')
@@ -29,6 +37,34 @@ class Distribution(unittest.TestCase):
         self.assertIn('[English](README.en.md)', home)
         self.assertIn('[简体中文](README.md)', english)
         self.assertIn('默认使用简体中文', home)
+        for page in [home, english]:
+            self.assertNotIn('![', page)
+            self.assertIn('read_snapshot.py', page)
+
+    def test_reader_keeps_roles_and_item_locations_separate(self):
+        row = dict(itemHrid='/items/demo',itemLocationHrid='/item_locations/inventory',count=2,enhancementLevel=0)
+        worn = dict(row,itemLocationHrid='/item_locations/feet',count=1,enhancementLevel=5)
+        p = dict(name='Demo',gameMode='ironcow',inventoryRows=1,items=[row,worn],presets={'8':{'name':'Raid'}})
+        second = dict(p,name='Standard',gameMode='standard',talismans=[])
+        group = {'schema':'mwi-inventory-group-v1','profiles':[p,second]}
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'sample.json'
+            path.write_text(json.dumps(group),encoding='utf-8-sig')
+            parsed=read_group(path)
+            summary=select(parsed)
+            self.assertIsNone(summary['profiles'][0]['talismans'])
+            self.assertEqual(summary['profiles'][1]['talismans'],0)
+            self.assertEqual(len(select(parsed,mode='ironcow')['profiles']),1)
+            self.assertEqual(select(parsed,role='Demo',item='demo')[0]['items'],[row,worn])
+            self.assertEqual(select(parsed,role='Demo',section='presets',key='8')[0]['presets'],p['presets'])
+            with self.assertRaises(ValueError):
+                select(parsed,role='unknown')
+            with self.assertRaises(ValueError):
+                select(parsed,role='Demo',section='talismans')
+            p['inventoryRows']=2
+            path.write_text(json.dumps(group),encoding='utf-8')
+            with self.assertRaises(ValueError):
+                read_group(path)
 
     def test_metadata(self):
         meta = defaultdict(list)
@@ -84,21 +120,87 @@ class Behavior(unittest.TestCase):
     def scan(self, state):
         p = boot(self.ctx,state)
         p.click('#open')
+        p.click('#extras>summary')
         p.wait_for_selector('[data-do="page:team"]')
         p.select_option('#language','en')
         return p
 
+    def test_one_click_character_export(self):
+        state=sample(101)
+        state['characterSetting'].update(labyrinthMaxAttemptsPerRoom=20,labyrinthRushForExitFloor=4,
+                                         labyrinthSkipMimic=60,labyrinthTorchHrid='/items/basic_torch')
+        state['characterActions']=[dict(actionHrid='/actions/woodcutting/test_tree',currentCount=12,
+                                       hasMaxCount=True,maxCount=32,privateField='NEVER_EXPORT')]
+        state['communityBuffs']=[dict(hrid='/community_buff_types/experience',level=11,
+                                     expireTime='2030-01-01T12:00:00Z',privateField='NEVER_EXPORT')]
+        state['characterBuffs']=[]
+        state['characterAbilityMap']['/abilities/invincible']['experience']=730.5
+        state['actionTypeDrinkSlotsDict']={'/action_types/woodcutting':[{'itemHrid':'/items/efficiency_tea'}]}
+        state['characterItemMap'].append(dict(itemHrid='/items/holy_hatchet',itemLocationHrid='/item_locations/woodcutting_tool',
+                                            count=1,enhancementLevel=7))
+        state['characterLoadoutDict']['55']['wearableMap']['/item_locations/woodcutting_tool']='101::/item_locations/inventory::/items/holy_hatchet::7'
+        p=boot(self.ctx,state)
+        expect(p.locator('#quick')).to_be_visible(timeout=1000)
+        with p.expect_download() as event:
+            p.click('#quick')
+        output=event.value
+        self.assertTrue(output.suggested_filename.startswith('MWI-inventory-1-'))
+        raw=output.path().read_text('utf-8')
+        self.assertNotIn('NEVER_EXPORT',raw)
+        group=json.loads(raw)
+        self.assertEqual(group['schema'],'mwi-inventory-group-v1')
+        self.assertEqual(group['scan']['characters'],1)
+        self.assertEqual(group['scan']['duplicateReplies'],0)
+        self.assertEqual(group['scan']['unreadableReplies'],0)
+        self.assertEqual(group['exporter']['name'],'MWI Herd')
+        self.assertEqual(select(read_group(output.path()))['profiles'][0]['skills'],17)
+        q=group['profiles'][0]
+        self.assertNotIn('id',q)
+        self.assertEqual(q['inventoryRows'],10)
+        self.assertEqual(len(q['items']),11)
+        self.assertEqual(q['actionQueue'][0]['currentCount'],12)
+        self.assertEqual(q['communityBuffs'][0]['level'],11)
+        self.assertEqual(q['personalBuffs'],[])
+        self.assertEqual(q['abilityXp']['/abilities/invincible'],730.5)
+        self.assertEqual(q['skillingDrinks']['woodcutting'][0],'/items/efficiency_tea')
+        self.assertEqual(q['labSettings']['maxAttemptsPerRoom'],20)
+        self.assertEqual(q['labSettings']['rushForExitFloor'],4)
+        self.assertEqual(q['labSettings']['skipThresholds']['mimic'],60)
+        self.assertNotIn('siren',q['labSettings']['skipThresholds'])
+        self.assertEqual(q['presets']['55']['tools']['woodcutting_tool']['enhancementLevel'],7)
+        expect(p.locator('#extras')).not_to_have_attribute('open','')
+        expect(p.locator('[data-do="page:team"]')).to_be_hidden()
+        self.assertEqual(len(self.ctx.pages),1)
+        p.set_viewport_size({'width':360,'height':750})
+        for locale in ['zh','en']:
+            p.select_option('#language',locale)
+            self.assertTrue(p.locator('section').evaluate('el=>el.scrollWidth<=el.clientWidth'))
+
+    def test_quick_export_warns_about_unreadable_tab(self):
+        bad=sample(102)
+        del bad['characterSkillMap']['/skills/magic']
+        boot(self.ctx,bad)
+        p=boot(self.ctx,sample(101))
+        files=[]
+        p.on('download',lambda d:files.append(d))
+        p.click('#quick')
+        expect(p.locator('#note')).to_contain_text('部分标签页未就绪')
+        self.assertFalse(files)
+        group=download(p,'inventory')
+        self.assertEqual(group['scan']['unreadableReplies'],1)
+        self.assertEqual([v['name'] for v in group['profiles']],['Demo101'])
+
     def test_chinese_default_and_saved_english(self):
         p = boot(self.ctx,sample(101))
-        expect(p.locator('#open')).to_have_text('水桶牛 · 分析')
+        expect(p.locator('#quick')).to_have_text('水桶牛 · 导出快照')
         p.click('#open')
-        expect(p.locator('#body')).to_contain_text('全职业进度')
+        expect(p.locator('.snapshot')).to_contain_text('角色快照')
         expect(p.locator('[data-do=inventory]')).to_have_text('合并库存 JSON')
         p.select_option('#language','en')
-        expect(p.locator('#body')).to_contain_text('All skills')
+        expect(p.locator('.snapshot')).to_contain_text('Character snapshot')
         expect(p.locator('[data-do=inventory]')).to_have_text('Inventory JSON')
         other = boot(self.ctx,sample(102))
-        expect(other.locator('#open')).to_have_text('MWI Herd · Scan')
+        expect(other.locator('#quick')).to_have_text('MWI Herd · Export')
         self.assertEqual(other.input_value('#language'),'en')
 
     def test_full_inventory_includes_unslotted_stones_and_live_changes(self):
@@ -121,7 +223,7 @@ class Behavior(unittest.TestCase):
             {hrid:'/talisman_modifiers/melee_accuracy',grade:1}]});
           fixture.characterTalismanMap=all;
         }""")
-        profile=download(p,'exportAll')['profiles'][0]
+        profile=download(p,'inventory')['profiles'][0]
         self.assertIn('talismans',profile)
         stones={x['id']:x for x in profile['talismans']}
         self.assertEqual(set(stones),{41,42,43})
@@ -161,7 +263,6 @@ class Behavior(unittest.TestCase):
         p=tabs[0]
         p.click('#open')
         expect(p.locator('[data-do^="who:"]')).to_have_count(4)
-        p.locator('#body summary').last.click()
         group=download(p,'inventory')
         self.assertEqual(len(group['profiles']),4)
         for profile in group['profiles']:
@@ -170,7 +271,7 @@ class Behavior(unittest.TestCase):
             self.assertEqual(profile['talismans'][0]['id'],8)
             self.assertEqual(profile['talismans'][0]['modifiers'][0]['grade'],number)
         tabs[-1].close()
-        p.click('[data-do=exportAll]')
+        p.click('[data-do=inventory]')
         expect(p.locator('#note')).to_contain_text('响应的角色变了')
         expect(p.locator('[data-do^="who:"]')).to_have_count(3)
 

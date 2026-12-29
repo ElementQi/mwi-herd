@@ -6,6 +6,4 @@ __pycache__/
 *.zip
 *.log
 *.png
-!docs/en-dark.png
-!docs/zh-light.png
 .env*

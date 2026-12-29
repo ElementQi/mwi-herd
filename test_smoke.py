@@ -108,6 +108,7 @@ def appearance(a,b,preview):
     a.evaluate(JS.replace("mode:'closed'", "mode:'open'"))
     assert a.input_value('#language')=='zh' and a.input_value('#theme')=='light'
     a.click('#open')
+    a.click('#extras>summary')
     a.wait_for_selector('[data-do="page:draft"]')
 
 
@@ -128,11 +129,11 @@ def browser_test(pw, states, files, extra=None,script=JS,preview=False):
     a,b,c=[boot(ctx,s,script) for s in states]
     a.bring_to_front()
     a.click('#open')
+    a.click('#extras>summary')
     a.wait_for_selector('[data-do="page:draft"]')
     assert a.locator('[data-do^="who:"]').count()==3, a.locator('#note').inner_text()
     if not extra:
         appearance(a,b,preview)
-    a.locator('#body summary').last.click()
     inv=download(a,'inventory')
     assert len(inv['profiles'])==3
     assert all(p['schema']=='mwi-inventory-v1' for p in inv['profiles'])

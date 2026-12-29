@@ -1,61 +1,40 @@
 # MWI Herd · 水桶牛
 
-[简体中文](README.md) · **English** · [Install the userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js)
+[简体中文](README.md) · **English** · [Install userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js)
 
-MWI Herd is a bilingual Tampermonkey companion for Milky Way Idle Ironcow players. Read your open character tabs in one scan, compare what each character actually owns with a loadout, and send a draft to LayU for simulation.
+**Export multiple Milky Way Idle CN characters to one local JSON file for an agent to analyze.**
 
-**Supported sites** · [CN game client](https://www.milkywayidlecn.com/) and [LayU](https://layu.shapez.ltd/#simulator). The interface supports English and Simplified Chinese. This build runs on the CN game domain only.
+Each character keeps their own inventory, equipped gear, skill experience, talismans and loadouts. Check material gaps, unused talismans and shared presets without pooling items across characters. Standard and Ironcow characters can share a file.
 
-| English · Dark | 简体中文 · 浅色 |
-| --- | --- |
-| ![English inventory and skill overview in dark mode](docs/en-dark.png) | ![中文技能与库存浅色界面](docs/zh-light.png) |
+## Export
 
-*Screenshots use fictional characters.*
+1. Install Tampermonkey, open the [userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js) and confirm installation. Refresh the open [CN game tabs](https://www.milkywayidlecn.com/) in the same browser profile. Each URL needs its own `characterId`.
+2. Click **水桶牛 · 导出快照** (**MWI Herd · Export**) in any game tab. Responding tabs are scanned together and saved to `MWI-inventory-*.json`. To review character names, modes and counts first, choose **预览** (**Preview**), then **Inventory JSON**.
+3. Sleeping tabs may not respond at all. Check the names, wake missing tabs and export again. Check any talisman count marked with a question mark or ⚠.
 
-## Get started
+The first run uses Simplified Chinese. Choose EN in the header for English. System, Light and Dark themes are available. Preferences are saved locally.
 
-1. Install Tampermonkey, then open the [userscript](https://raw.githubusercontent.com/ElementQi/mwi-herd/main/mwi-allround.user.js). Review the site permissions and confirm installation. If the link shows source code, save the `.user.js` file and import it from the Tampermonkey dashboard.
-2. Refresh each open game tab in the same browser profile. Each game URL must include its own `characterId`. Click **水桶牛 · 分析** (**MWI Herd · Scan** in English) in any tab. Check the character names and scan time. Wake sleeping tabs and rescan if a character is missing.
-3. New installations open in Simplified Chinese, regardless of your browser language. Choose **EN** in the header once to keep using English. Choose **System**, **Light** or **Dark**. Preferences persist across sessions and sync between open tabs. The theme affects the assistant only.
+## Give an agent the snapshot
 
-## Export inventories and all talismans
+Share the path with an agent that can read your files or attach the JSON to a trusted tool. For example, ask it to do the following.
 
-Click **Export all inventories** or choose **Inventory JSON** in the export menu. The script rescans responding tabs before download. If the characters change, check the list and click again. Keep the resulting `MWI-inventory-*.json` private. It also includes game mode, skill levels, available experience, loadouts and Labyrinth settings.
+> Check character names, modes, observation times and missing sections first. For each Ironcow, distinguish bag items from equipped gear. Find unused combat talismans, check preset references and calculate material gaps. Treat unavailable fields as unknown.
 
-- Regular items retain `items` and `inventoryRows`. Each character has a separate `talismans` collection, including combat and skilling stones. Slot 0 means unequipped. Multiple loadouts can reference the same ID through `talismanIdMap`.
-- Active modifiers and grades appear in `modifiers`. Locks and unconfirmed rolls are separate in `lockedModifierHrid` and `pendingModifiers`. LayU only receives active modifiers for the selected setup.
-- `talismanStatus` is `complete` for a readable collection with no detected gaps, `partial` for incomplete records or preset references, and `unavailable` for a missing collection. The latter two show ⚠. Older files without this field require a fresh export.
+[read_snapshot.py](read_snapshot.py) requires Python 3.10+ with no extra packages. Replace the sample path and character name. Start with the summary and load only the sections that matter.
 
-## If the scan cannot find a character
+```sh
+python read_snapshot.py snapshot.json
+python read_snapshot.py snapshot.json --mode ironcow --item ancient_lumber
+python read_snapshot.py snapshot.json --role Demo --section talismans
+python read_snapshot.py snapshot.json --role Demo --section presets --key 8
+```
 
-Reload each open game tab once after updating. Check the full version in the panel. The assistant waits briefly for the game to load. If the browser isolates the userscript, a one-time page reader returns the current character’s game fields. You do not need to open Inventory or paste code into the console.
+The [snapshot reference](SNAPSHOT.md#field-reference) covers inventory locations, talisman references, skill and ability XP, skilling tools and drinks, action queues, buffs and Labyrinth settings. A snapshot reflects the data available in each tab at its own observation time.
 
-- `MOUNT` or `LOADING` means the game is starting or disconnected. Rescan when ready.
-- `BLOCKED` means the page reader could not run. Check Tampermonkey site access for the CN client. Keep browser security settings enabled.
-- `CONTEXT` or `STATE` means no matching component or character state was found. Report the code, script version and browser version without sending character IDs or snapshots.
+## Privacy
 
-## Plan a run
+Export saves a local file. It does not send your inventory to an AI service or LayU. Names and loadouts reveal character progress. Keep snapshots out of public repositories. The script does not submit game actions.
 
-- **Overview** shows talismans, all 17 skill levels, your lowest skills, Labyrinth entries, torch batches, and material gaps for a belt and two combat talismans. Owned combat talismans and spare cores count toward this target. Levels 110, 115 and 126 are planning milestones. Check your actual loadout and room results before investing.
-- **Draft** compares the Mimic setup or skilling necklace choices with your assigned presets. Check shared loadouts before splitting them. A highlighted item still requires a manual selection in the game. Each slot can save immediately.
-- **Import routes** accepts one or more named `mwi-vue-group` or `mwi-vue-solo` JSON files. It matches character names, preserves party order and uses scanned ability levels when available. The public build starts with an empty library.
-- **Party → LayU** lets you choose the current gear, a saved loadout or an imported route per character. Scrolls are off by default. Save your previous simulator draft, then confirm **Replace draft** in the new tab. Review the map and supplies before starting. If the interface has changed, download the JSON and import it manually.
-- For the **Mimic**, compare the original and proposed loadouts at the same room level. The room handoff requires the matching character in LayU.
-
-## Privacy and limitations
-
-The script reads selected fields from the loaded game UI. It does not submit game actions, save equipment or run battles. Its page adapters can break after a client update. Missing inventory, skills or tabs can affect the results.
-
-Tab replies and pending transfers use temporary userscript storage. Imported routes and preferences persist locally. **Data and JSON exports** includes an option to clear saved routes. Keep inventory exports and analysis snapshots private.
-
-Sending a draft to LayU shares the selected names and combat configuration. A single-room handoff also includes the character ID and Labyrinth upgrades. Inventory stays local. There is no analytics service. Use synthetic data or redact character details in issues.
-
-## Offline checks
-
-Run `node --check mwi-allround.user.js` and `python -B -m unittest -v test_public` for the public build checks. [GitHub Actions](https://github.com/ElementQi/mwi-herd/actions/workflows/ci.yml) runs both checks and the browser suite on pull requests to main and on main pushes. The workflow has read-only repository permissions and does not publish scripts.
-
-Use a short-lived branch for each change. Check the diff, wait for both OS jobs and squash merge. Before a public release, test the actual installed script in Tampermonkey with one and several CN game tabs, compare inventories by character, and verify both LayU handoffs manually. Confirm the version increased and distribution contains no personal presets.
-
-With Python 3.10+, Playwright and Google Chrome installed, run `python -B test_smoke.py`. The test simulates the game, userscript storage and LayU in an isolated browser. It checks language and theme changes, tab collection, draft comparison, transfers and stale data handling. It does not sign in to the game.
+**More tools** retains loadout comparison and LayU handoffs. A manual handoff shares the selected combat setup. A single-room handoff also includes a character identifier. Run simulations in LayU. [Compatibility, troubleshooting and tests](SNAPSHOT.md#usage-notes)
 
 This is an independent community project.
